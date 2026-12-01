@@ -20,6 +20,7 @@ import { securityHeaders, shareDomainGate, withPrincipal, previewSurfaceGate, gu
 import { ok, fail, HttpError, notFound, clientIp } from './lib/http'
 
 import authRoutes from './routes/auth'
+import linkRoutes from './routes/links'
 import artifactRoutes from './routes/artifacts'
 import searchRoutes from './routes/search'
 import shareRoutes from './routes/shares'
@@ -117,6 +118,7 @@ app.route('/', oauthRoutes)
 // ---------------------------------------------------------------
 
 app.route('/api/v1/auth', authRoutes)
+app.route('/api/v1', linkRoutes)
 app.route('/api/v1/artifacts', artifactRoutes)
 app.route('/api/v1/search', searchRoutes)
 app.route('/api/v1/shares', shareRoutes)

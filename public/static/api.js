@@ -220,6 +220,29 @@ export const api = {
   updateArtifact: (id, patch) =>
     request(`/api/v1/artifacts/${encodeURIComponent(id)}`, { method: 'PATCH', body: patch }),
 
+  // ---------------------------------------------------------------
+  // Links (URL artifacts)
+  // ---------------------------------------------------------------
+
+  previewLink: (url, workspaceId) => request('/api/v1/links/preview', { method: 'POST', body: { url, workspaceId } }),
+
+  createLink: (payload) => request('/api/v1/links', { method: 'POST', body: payload }),
+
+  updateLink: (id, patch) =>
+    request(`/api/v1/artifacts/${encodeURIComponent(id)}/link`, { method: 'PATCH', body: patch }),
+
+  refreshLink: (id) =>
+    request(`/api/v1/artifacts/${encodeURIComponent(id)}/link/refresh`, { method: 'POST', body: {} }),
+
+  checkLink: (id) =>
+    request(`/api/v1/artifacts/${encodeURIComponent(id)}/link/check`, { method: 'POST', body: {} }),
+
+  relateArtifact: (id, artifactId, kind) =>
+    request(`/api/v1/artifacts/${encodeURIComponent(id)}/related`, { method: 'POST', body: { artifactId, kind } }),
+
+  removeRelation: (id, linkId) =>
+    request(`/api/v1/artifacts/${encodeURIComponent(id)}/links/${encodeURIComponent(linkId)}`, { method: 'DELETE' }),
+
   /**
    * Interactive HTML setting.
    *

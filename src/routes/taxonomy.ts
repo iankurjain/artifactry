@@ -28,7 +28,7 @@ import { indexArtifact } from '../lib/search'
 import { applyTagDecisions, decideTags, mayCreateTag } from '../lib/tags'
 import { loadArtifact } from '../lib/artifacts'
 import { setCollectionProject } from '../lib/handoffs'
-import { placeInCollection } from '../lib/collections'
+import { addToCollection } from '../lib/collections'
 
 const taxonomy = new Hono<AppEnv>()
 
@@ -565,16 +565,16 @@ taxonomy.post(
       [body.workspaceId, collectionId]
     )
 
-    // An artifact is in one collection only, so these move into the new one.
+    // A link joins it alongside its other collections; anything else moves into it.
     // Only artifacts of the same workspace can join it.
     if (Array.isArray(body.artifactIds) && body.artifactIds.length) {
       for (const artifactId of body.artifactIds.map(String).slice(0, 200)) {
-        const artifact = await first<{ id: string }>(
+        const artifact = await first<{ id: string; extension: string | null }>(
           c.env.DB,
-          `SELECT id FROM artifacts WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL`,
+          `SELECT id, extension FROM artifacts WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL`,
           [artifactId, body.workspaceId]
         )
-        if (artifact) await placeInCollection(c.env.DB, artifact.id, collectionId, principal.userId)
+        if (artifact) await addToCollection(c.env.DB, artifact, collectionId, principal.userId)
       }
     }
 
@@ -712,15 +712,15 @@ taxonomy.post(
     let added = 0
     for (const artifactId of ids.slice(0, 200)) {
       // Only artifacts in the same workspace can join the collection
-      const artifact = await first<{ id: string }>(
+      const artifact = await first<{ id: string; extension: string | null }>(
         c.env.DB,
-        `SELECT id FROM artifacts WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL`,
+        `SELECT id, extension FROM artifacts WHERE id = ? AND workspace_id = ? AND deleted_at IS NULL`,
         [artifactId, collection.workspace_id]
       )
       if (!artifact) continue
 
-      // Moves the artifact here from whichever collection it was in.
-      await placeInCollection(c.env.DB, artifact.id, collection.id, principal.userId)
+      // A link is added alongside its other collections; anything else moves here.
+      await addToCollection(c.env.DB, artifact, collection.id, principal.userId)
       added++
     }
 

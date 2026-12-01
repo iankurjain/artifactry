@@ -560,6 +560,8 @@ export async function createVersion(
     input.artifactId
   ])
   if (!artifact || artifact.deleted_at) throw notFound('Artifact not found')
+  // A link's versions are its addresses; it changes by editing the address.
+  if (artifact.extension === 'url') throw unsupported('This artifact is a link. Change it by editing its address.')
 
   const filename = sanitizeFilename(input.filename)
   const ext = extensionOf(filename)
@@ -718,6 +720,9 @@ export async function restoreVersion(
 ): Promise<void> {
   const version = await getVersion(db, artifactId, versionId)
   if (!version) throw notFound('Version not found')
+  if (version.extension === 'url') {
+    throw unsupported('This artifact is a link. To go back to an earlier address, edit the link.')
+  }
 
   await run(
     db,
@@ -772,6 +777,10 @@ export async function softDeleteArtifact(env: Env, artifactId: string): Promise<
     [timestamp, timestamp, artifactId]
   )
   await run(db, `DELETE FROM artifact_search WHERE rowid = ?`, [artifact.seq])
+  // A deleted link frees its address for the workspace (migration 0014).
+  if (artifact.extension === 'url') {
+    await run(db, `UPDATE url_artifacts SET deleted_at = ? WHERE artifact_id = ? AND deleted_at IS NULL`, [timestamp, artifactId]).catch(() => {})
+  }
 
   // Purge semantic vectors. Never fatal: a delete must succeed even if the
   // vector store is unavailable — the D1 bookkeeping rows go regardless, and a
@@ -814,6 +823,22 @@ export async function deleteArtifactPermanently(env: Env, artifactId: string): P
   }
   await run(db, `UPDATE artifact_versions SET extracted_text = NULL WHERE artifact_id = ?`, [artifactId])
   await run(db, `DELETE FROM collection_artifacts WHERE artifact_id = ?`, [artifactId])
+  {
+    // The favicon and page image copied for a link (none for other artifacts).
+    const link = await first<{ favicon_key: string | null; og_image_key: string | null }>(
+      db,
+      `SELECT favicon_key, og_image_key FROM url_artifacts WHERE artifact_id = ?`,
+      [artifactId]
+    ).catch(() => null)
+    for (const key of [link?.favicon_key, link?.og_image_key]) if (key) await deleteObject(env, key).catch(() => {})
+    if (link) {
+      await run(
+        db,
+        `UPDATE url_artifacts SET notes = NULL, fetched_description = NULL, favicon_key = NULL, og_image_key = NULL WHERE artifact_id = ?`,
+        [artifactId]
+      )
+    }
+  }
 }
 
 // ---------------------------------------------------------------
