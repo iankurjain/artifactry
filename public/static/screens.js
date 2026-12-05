@@ -352,7 +352,7 @@ export function artifactCard(artifact, { dateField = 'updated', selectable = fal
       )}</span>`
     : ''
 
-  // An artifact is in one collection at most; a link can be in several.
+  // The first collection is shown; '+N' counts the rest.
   const memberOf = artifact.collections || []
   const collection = memberOf[0]
   const collectionChip = collection
@@ -565,7 +565,7 @@ export function renderLibrary(ctx) {
                         <span class="bulk-bar-count" id="bulk-count">${selectionLabel(selection.ids.size)}</span>
                         ${
                           canManage
-                            ? `<button class="btn btn-bar" id="bulk-move" ${selection.ids.size ? '' : 'disabled'}>${icon('folder', 16)} Set collection</button>`
+                            ? `<button class="btn btn-bar" id="bulk-move" ${selection.ids.size ? '' : 'disabled'}>${icon('folder', 16)} Add to collection</button>`
                             : ''
                         }
                         ${

@@ -55,7 +55,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_url_artifacts_workspace_url
 CREATE INDEX IF NOT EXISTS idx_url_artifacts_health ON url_artifacts(workspace_id, health_status);
 CREATE INDEX IF NOT EXISTS idx_url_artifacts_checked ON url_artifacts(health_checked_at);
 
--- A link can sit in any number of collections (migration 0012 limited every
--- artifact to one). The rule for other artifact types is kept in code
--- (lib/collections.ts), so this only lifts the database-wide limit.
+-- Any artifact can sit in any number of collections (migration 0012 limited
+-- every artifact to one).
 DROP INDEX IF EXISTS uq_collection_artifacts_artifact;

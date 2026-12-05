@@ -7,7 +7,7 @@
  *   1. parsing and normalization (web, internal schemes, share paths, blocked schemes)
  *   2. saving a link: page metadata, favicon and OG image copied, health recorded
  *   3. duplicates in a workspace (normalized), the existing link offered back
- *   4. a link in several collections; other artifacts still move
+ *   4. a link (and any artifact) in several collections
  *   5. editing: typed title wins over the page, cleared title goes back, notes searchable
  *   6. a new address is a new version and is checked for duplicates
  *   7. health: broken, redirected, refused, unreachable, internal schemes
@@ -367,7 +367,7 @@ const memberships = (id) => q('SELECT collection_id FROM collection_artifacts WH
   const fileId = up.artifact?.id
   await call(`/api/v1/collections/${cDeck}/artifacts`, { user: 'usr_a', body: { artifactIds: [fileId] } })
   await call(`/api/v1/collections/${cComp}/artifacts`, { user: 'usr_a', body: { artifactIds: [fileId] } })
-  check('a file still moves (one collection)', JSON.stringify(memberships(fileId)) === JSON.stringify([cComp]), memberships(fileId))
+  check('a file can be in several collections too', memberships(fileId).length === 2, memberships(fileId))
   globalThis.__fileId = fileId
 }
 

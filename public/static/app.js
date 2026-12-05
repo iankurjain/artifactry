@@ -1630,13 +1630,13 @@ ctx.openContentSheet = () => {
 // (aria-pressed) so the sheet's submit handler reads it straight from the DOM.
 // ---------------------------------------------------------------
 
-function collectionPickerField(prefix, { multiple = false } = {}) {
+function collectionPickerField(prefix) {
   return field(
-    multiple ? 'Collections' : 'Collection',
-    `<div id="${prefix}-collections" class="collection-picker" role="group" aria-label="${multiple ? 'Collections' : 'Collection'}">
+    'Collections',
+    `<div id="${prefix}-collections" class="collection-picker" role="group" aria-label="Collections">
        <span style="font-size:12.5px;color:var(--text-3)">Loading collections…</span>
      </div>`,
-    multiple ? 'Optional. A link can be in several collections.' : 'Optional. A file sits in one collection.'
+    'Optional. Pick as many as fit.'
   )
 }
 
@@ -1652,12 +1652,11 @@ function collectionChip(collection, pressed) {
     </button>`
 }
 
-function mountCollectionPicker(root, prefix, workspaceSelector, { multiple = false, preselect = null } = {}) {
+function mountCollectionPicker(root, prefix, workspaceSelector, { preselect = null } = {}) {
   const host = root.querySelector(`#${prefix}-collections`)
   const select = root.querySelector(workspaceSelector)
   if (!host) return
-  // One collection at most unless `multiple` (links): picking a chip replaces
-  // the previous pick, and picking the chosen one again clears it.
+  // Chips toggle: an artifact can be filed into any number of collections.
   const selected = new Set()
 
   const paint = (collections) => {
@@ -1668,7 +1667,6 @@ function mountCollectionPicker(root, prefix, workspaceSelector, { multiple = fal
       chip.addEventListener('click', () => {
         const id = chip.dataset.pick
         const was = selected.has(id)
-        if (!multiple) selected.clear()
         if (was) selected.delete(id)
         else selected.add(id)
         paint(collections)
@@ -1688,7 +1686,6 @@ function mountCollectionPicker(root, prefix, workspaceSelector, { multiple = fal
         if (!name) return
         const created = await attempt(() => api.createCollection({ name, workspaceId: select?.value }))
         if (!created?.collection) return
-        if (!multiple) selected.clear()
         selected.add(created.collection.id)
         collections.push({ id: created.collection.id, name })
         paint(collections)
@@ -1723,9 +1720,9 @@ function mountCollectionPicker(root, prefix, workspaceSelector, { multiple = fal
 }
 
 /**
- * Choose the one collection for a set of artifacts (one or many) in a
- * workspace: an existing collection, a new one, or none. Applying moves every
- * artifact out of whatever collection it was in.
+ * Choose a collection for a set of artifacts in a workspace: an existing
+ * collection or a new one, which they join alongside their other collections,
+ * or none, which takes them out of every collection.
  */
 async function openCollectionChooser({ title, intro, workspaceId, artifacts, currentId = null }) {
   let collections = []
@@ -1766,7 +1763,7 @@ async function openCollectionChooser({ title, intro, workspaceId, artifacts, cur
         <div id="collection-new-wrap" style="padding:0 0 8px 30px;${collections.length ? 'display:none' : ''}">
           <input id="collection-new-name" class="input" type="text" placeholder="Collection name" aria-label="New collection name">
         </div>
-        ${option('', 'No collection', 'Take them out of their collection', false)}
+        ${option('', 'No collection', 'Take them out of every collection', false)}
       </div>`,
     actions: [
       {
@@ -1797,7 +1794,7 @@ async function openCollectionChooser({ title, intro, workspaceId, artifacts, cur
           if (!result) return
           const count = result.moved === 1 ? '1 artifact' : `${result.moved} artifacts`
           const skipped = result.skipped?.length ? ` · ${result.skipped.length} skipped` : ''
-          toast(collectionId ? `Moved ${count} to ${name}${skipped}` : `Took ${count} out of their collection${skipped}`, 'success')
+          toast(collectionId ? `Added ${count} to ${name}${skipped}` : `Took ${count} out of their collections${skipped}`, 'success')
           closeSheet()
           ctx.clearSelection({ render: false })
           await loadCollections()
@@ -1818,21 +1815,14 @@ async function openCollectionChooser({ title, intro, workspaceId, artifacts, cur
   })
 }
 
-/** The one collection an artifact is in, chosen from its page. A link can be in several. */
-ctx.openArtifactCollectionsSheet = (artifact) =>
-  artifact.extension === 'url' ? openLinkCollectionsSheet(artifact) : openCollectionChooser({
-    title: 'Collection',
-    intro: `Choose the collection “${esc(artifact.title)}” belongs to. An artifact is in one collection at a time.`,
-    workspaceId: artifact.workspaceId,
-    artifacts: [artifact],
-    currentId: (artifact.collections || [])[0]?.id || null
-  })
+/** The collections an artifact is in, chosen from its page. */
+ctx.openArtifactCollectionsSheet = (artifact) => openArtifactCollectionsTicks(artifact)
 
 /**
- * A link's collections, as ticks: tick to add, untick to remove. Unticking
- * every one leaves the link in the workspace with no collection.
+ * An artifact's collections, as ticks: tick to add, untick to remove.
+ * Unticking every one leaves it in the workspace with no collection.
  */
-async function openLinkCollectionsSheet(artifact) {
+async function openArtifactCollectionsTicks(artifact) {
   let collections = []
   try {
     collections = (await api.collections(artifact.workspaceId))?.collections || []
@@ -1845,7 +1835,7 @@ async function openLinkCollectionsSheet(artifact) {
     title: 'Collections',
     content: `
       <p style="font-size:13px;color:var(--text-2);margin:0 0 6px;line-height:1.5">
-        Choose every collection “${esc(artifact.title)}” belongs in. A link can be in several, or in none.
+        Choose every collection “${esc(artifact.title)}” belongs in. It can be in several, or in none.
       </p>
       <div id="link-collections">
         ${collections
@@ -1945,7 +1935,7 @@ ctx.openSaveLinkSheet = ({ collection = null } = {}) => {
         ${field('Notes', '<textarea id="link-notes-new" class="input" rows="3" placeholder="Why it matters (optional)"></textarea>')}
         ${field('Tags', '<input id="link-tags" class="input" type="text" placeholder="pricing, competitor">', 'Optional. Separate tags with commas.')}
         ${field('Workspace', `<select id="link-workspace" class="input">${workspaceOptions()}</select>`)}
-        ${collectionPickerField('link', { multiple: true })}
+        ${collectionPickerField('link')}
       </div>`,
     actions: [
       {
@@ -1993,7 +1983,6 @@ ctx.openSaveLinkSheet = ({ collection = null } = {}) => {
     ],
     onMount(handle) {
       mountCollectionPicker(handle.body, 'link', '#link-workspace', {
-        multiple: true,
         preselect: activeCollection?.id || null
       })
       const urlInput = handle.body.querySelector('#link-url')
@@ -2179,12 +2168,12 @@ ctx.openRelateSheet = async (artifact) => {
   })
 }
 
-/** Library bulk action: put every selected artifact in one collection. */
+/** Library bulk action: add every selected artifact to a collection. */
 ctx.openBulkCollectionSheet = (artifacts) => {
   if (!artifacts.length) return
   return openCollectionChooser({
-    title: artifacts.length === 1 ? 'Move 1 artifact' : `Move ${artifacts.length} artifacts`,
-    intro: 'Choose their collection. Artifacts already in another collection move out of it, since an artifact is in one collection at a time.',
+    title: artifacts.length === 1 ? 'Add 1 artifact to a collection' : `Add ${artifacts.length} artifacts to a collection`,
+    intro: 'They join this collection and stay in any others they are already in.',
     workspaceId: state.currentWorkspaceId || artifacts[0].workspaceId,
     artifacts
   })

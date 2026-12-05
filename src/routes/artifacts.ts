@@ -79,7 +79,7 @@ import {
   uploadMediaPart
 } from '../lib/mediauploads'
 import { autoTagArtifact, decideTags, tagsByState } from '../lib/tags'
-import { collectionsOf, fileIntoCollections, noteRecentView, placeInCollection, recentlyViewed } from '../lib/collections'
+import { addToCollection, collectionsOf, fileIntoCollections, noteRecentView, placeInCollection, recentlyViewed } from '../lib/collections'
 import { HEALTH_STALE_MS, linksFor, loadLink, presentLink, refreshLink, relatedFor, staleLinks, updateLink } from '../lib/links'
 
 const artifacts = new Hono<AppEnv>()
@@ -756,8 +756,8 @@ function auditDelete(db: D1Database, principal: Principal, artifact: ArtifactRow
 }
 
 /**
- * Puts every listed artifact in one collection (moving it out of the one it
- * was in), or in none when collectionId is null.
+ * Adds every listed artifact to one collection, alongside any collections it
+ * is already in, or takes it out of every collection when collectionId is null.
  */
 artifacts.post(
   '/bulk/collection',
@@ -796,7 +796,8 @@ artifacts.post(
         skipped.push(id)
         continue
       }
-      await placeInCollection(c.env.DB, artifact.id, collection?.id ?? null, principal.userId)
+      if (collection) await addToCollection(c.env.DB, artifact, collection.id, principal.userId)
+      else await placeInCollection(c.env.DB, artifact.id, null, principal.userId)
       moved.push(id)
     }
 

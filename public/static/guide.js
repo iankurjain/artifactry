@@ -152,7 +152,7 @@ export const GUIDE_SECTIONS = [
     'Collections',
     'collection group bundle share collection of artifacts',
     `
-    <p>Collections group related artifacts into a single shareable unit — a pitch deck with its supporting documents, for example. An artifact is in one collection at a time; moving it to another takes it out of the first.</p>
+    <p>Collections group related artifacts into a single shareable unit — a pitch deck with its supporting documents, for example. An artifact can be in several collections at once, or in none; removing it from one leaves the others alone.</p>
     <p>In the Library, choose <strong>Select</strong> to pick several artifacts and move them to a collection together, or (for workspace Owners and Admins) delete them permanently after a confirmation. While a collection is open, <strong>Upload files</strong> adds many files to it at once, each named after its file and tagged automatically.</p>
     <p>A collection can be shared the same way a single artifact can, and it can be set to include items you add later.</p>
     <p>Deleting a collection never deletes the artifacts inside it; it only removes the grouping.</p>`

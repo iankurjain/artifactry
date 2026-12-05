@@ -404,18 +404,16 @@ export function renderArtifactDetail(ctx) {
 }
 
 /**
- * The collection this artifact is in (one at most). The chip opens the library
- * filtered to it; people who can manage collections also get × and "Change".
+ * The collections this artifact is in. Each chip opens the library filtered to
+ * it; people who can manage collections also get × and "Add to another".
  */
 function collectionsBlock(a) {
   const collections = a.collections || []
   const canManage = Boolean(a.canManageCollections)
-  // A link can be in several collections; everything else is in one at most.
-  const many = a.extension === 'url'
   if (!collections.length && !canManage) return ''
   return `
     <div style="margin-top:13px">
-      <div style="font-size:11.5px;color:var(--text-2);margin-bottom:7px">${many ? 'Collections' : 'Collection'}</div>
+      <div style="font-size:11.5px;color:var(--text-2);margin-bottom:7px">Collections</div>
       <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
         ${collections
           .map(
@@ -440,7 +438,7 @@ function collectionsBlock(a) {
           canManage
             ? `<button class="btn btn-ghost" id="detail-collection-add"
                  style="min-height:30px;padding:0 9px;font-size:12.5px">
-                 ${icon(collections.length && !many ? 'folder' : 'plus', 14)} ${collections.length ? (many ? 'Add to another' : 'Change') : 'Add to a collection'}
+                 ${icon('plus', 14)} ${collections.length ? 'Add to another' : 'Add to a collection'}
                </button>`
             : ''
         }

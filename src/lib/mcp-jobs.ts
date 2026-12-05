@@ -316,7 +316,7 @@ export const MCP_TOOLS: McpToolDefinition[] = [
       'page, a file share path or an app deep link (notion://, slack://, \\\\server\\share). Artifactry reads web ' +
       "pages for their title, description and icon, and checks whether the link works. Title and description you pass " +
       "win over the page's own. The same link is stored once per workspace: if it is already there, the existing " +
-      'artifact is returned (duplicate: true) and added to the collections you name. A link can be in several collections.',
+      'artifact is returned (duplicate: true) and added to the collections you name. An artifact can be in several collections.',
     requiredScope: 'artifact.write',
     inputSchema: {
       type: 'object',
@@ -1611,7 +1611,7 @@ async function attachToCollection(
     return `No collection named "${needle}" exists in that workspace, so none was used. Create it in the app first.`
   }
 
-  // A link joins alongside its other collections; anything else moves out of any other.
+  // Joins alongside any collections the artifact is already in.
   const { addToCollection } = await import('./collections')
   await addToCollection(db, artifact, collection.id, principal.userId)
 

@@ -263,7 +263,7 @@ export const api = {
   deleteArtifact: (id) =>
     request(`/api/v1/artifacts/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
-  /** Puts the artifacts in one collection, or in none when collectionId is null. */
+  /** Adds the artifacts to a collection, or takes them out of every collection when collectionId is null. */
   bulkSetCollection: (artifactIds, collectionId) =>
     request('/api/v1/artifacts/bulk/collection', { method: 'POST', body: { artifactIds, collectionId } }),
 

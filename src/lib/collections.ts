@@ -2,10 +2,9 @@
  * Collections an artifact belongs to, filing an artifact into collections at
  * save time, and the per-person "recently viewed" list.
  *
- * A collection lives in one workspace. A link (URL artifact) can sit in any
- * number of them; every other artifact sits in at most one, and filing it into
- * a collection moves it out of any other (migration 0012 set that rule, 0014
- * moved it from a unique index into this module so links can be the exception). Anyone with collection.manage in the workspace (Members
+ * A collection lives in one workspace. An artifact can sit in any number of
+ * its workspace's collections, or in none (migration 0012 limited it to one;
+ * 0014 lifted that). Anyone with collection.manage in the workspace (Members
  * and Admins, plus custom tiers that include it) can file artifacts.
  */
 
@@ -20,10 +19,9 @@ export interface CollectionRef {
 }
 
 /**
- * Puts the artifact in `collectionId`, or in no collection when it is null,
- * leaving any other membership behind. One batch, so the artifact is never
- * briefly in two collections or in none. Callers check workspace and
- * permission; this only writes.
+ * Puts the artifact in `collectionId` only, or in no collection when it is
+ * null, leaving any other membership behind. One batch. Callers check
+ * workspace and permission; this only writes.
  */
 export async function placeInCollection(
   db: D1Database,
@@ -53,22 +51,13 @@ export async function placeInCollection(
   await db.batch(statements)
 }
 
-/** Whether this artifact may be in several collections at once. */
-export function inManyCollections(artifact: { extension?: string | null }): boolean {
-  return artifact.extension === 'url'
-}
-
-/**
- * Adds the artifact to `collectionId`: alongside its other collections for a
- * link, instead of them for anything else.
- */
+/** Adds the artifact to `collectionId`, alongside any collections it is already in. */
 export async function addToCollection(
   db: D1Database,
-  artifact: { id: string; extension?: string | null },
+  artifact: { id: string },
   collectionId: string,
   userId: string | null | undefined
 ): Promise<void> {
-  if (!inManyCollections(artifact)) return placeInCollection(db, artifact.id, collectionId, userId)
   const timestamp = nowIso()
   await db.batch([
     db
@@ -81,7 +70,7 @@ export async function addToCollection(
   ])
 }
 
-/** artifact id → the live collections it belongs to (at most one unless it is a link). */
+/** artifact id → the live collections it belongs to. */
 export async function collectionsOf(
   db: D1Database,
   artifactIds: string[]
@@ -106,7 +95,7 @@ export async function collectionsOf(
 
 /**
  * Files a just-saved artifact into the live collections of its workspace among
- * `collectionIds`: every one for a link, the first one for anything else.
+ * `collectionIds`.
  * Nothing is filed without collection.manage there. Returns the collections
  * it joined.
  */
@@ -133,12 +122,8 @@ export async function fileIntoCollections(
   )
   const ordered = ids.map((id) => valid.find((c) => c.id === id)).filter((c): c is CollectionRef => Boolean(c))
   if (!ordered.length) return []
-  if (inManyCollections(artifact)) {
-    for (const collection of ordered) await addToCollection(db, artifact, collection.id, principal.userId)
-    return ordered
-  }
-  await placeInCollection(db, artifact.id, ordered[0].id, principal.userId)
-  return [ordered[0]]
+  for (const collection of ordered) await addToCollection(db, artifact, collection.id, principal.userId)
+  return ordered
 }
 
 /**
