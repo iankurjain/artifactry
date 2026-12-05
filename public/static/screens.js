@@ -29,6 +29,7 @@ import {
   roleLabel
 } from './ui.js'
 import { firstRunCard, handoffsSection } from './handoffs.js'
+import { healthChip, linkThumb, linkSubtitle, linkHref } from './links.js'
 import { mediaKind } from './api.js'
 
 // ---------------------------------------------------------------
@@ -351,11 +352,16 @@ export function artifactCard(artifact, { dateField = 'updated', selectable = fal
       )}</span>`
     : ''
 
-  // An artifact is in one collection at most.
-  const collection = (artifact.collections || [])[0]
+  // The first collection is shown; '+N' counts the rest.
+  const memberOf = artifact.collections || []
+  const collection = memberOf[0]
   const collectionChip = collection
-    ? `<span class="chip chip-collection">${icon('folder', 11)} ${esc(collection.name)}</span>`
+    ? `<span class="chip chip-collection">${icon('folder', 11)} ${esc(collection.name)}${
+        memberOf.length > 1 ? ` +${memberOf.length - 1}` : ''
+      }</span>`
     : ''
+  const isLink = artifact.extension === 'url' && artifact.link
+  const healthBadge = isLink ? healthChip(artifact.link, { small: true }) : ''
 
   const sharedBadge = artifact.isOwner === false
     ? `<span class="chip" style="background:var(--warning-weak);color:var(--warning)">Shared</span>`
@@ -370,22 +376,22 @@ export function artifactCard(artifact, { dateField = 'updated', selectable = fal
       style="padding:12px;display:block;text-align:left;cursor:pointer;border-width:1px;width:100%">
       ${selectable ? `<span class="select-check" aria-hidden="true">${selected ? icon('check', 15) : ''}</span>` : ''}
       <div style="display:flex;gap:11px;align-items:flex-start">
-        ${fileBadge(artifact.extension)}
+        ${isLink ? linkThumb(artifact) : fileBadge(artifact.extension)}
         <div style="flex:1;min-width:0">
           <div style="font-size:14.5px;font-weight:600;line-height:1.35;
             display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden">
             ${esc(artifact.title)}
           </div>
-          <div style="font-size:11.5px;color:var(--text-2);margin-top:4px">
-            ${esc(extLabel(artifact.extension))} · ${esc(
+          <div style="font-size:11.5px;color:var(--text-2);margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
+            ${esc(isLink ? linkSubtitle(artifact) : extLabel(artifact.extension))} · ${esc(
               dateField === 'created' ? `Added ${timeAgo(artifact.createdAt)}` : timeAgo(artifact.updatedAt)
             )}
           </div>
         </div>
       </div>
       ${
-        collectionChip || tagChips || sourceBadge || sharedBadge
-          ? `<div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:10px">${collectionChip}${tagChips}${sourceBadge}${sharedBadge}</div>`
+        healthBadge || collectionChip || tagChips || sourceBadge || sharedBadge
+          ? `<div style="display:flex;flex-wrap:wrap;gap:5px;margin-top:10px">${healthBadge}${collectionChip}${tagChips}${sourceBadge}${sharedBadge}</div>`
           : ''
       }
     </button>`
@@ -414,8 +420,17 @@ export function renderLibrary(ctx) {
     ['html', 'HTML'],
     ['image', 'Images'],
     ['audio', 'Audio'],
-    ['video', 'Video']
+    ['video', 'Video'],
+    ['url', 'Links']
   ]
+  const healthFilters = [
+    ['all', 'All'],
+    ['HEALTHY', 'Healthy'],
+    ['REDIRECTED', 'Redirected'],
+    ['BROKEN', 'Broken'],
+    ['UNKNOWN', 'Unknown or not checked']
+  ]
+  const activeHealth = activeType === 'url' ? ctx.filters.health || 'all' : 'all'
 
   const sorts = [
     ['created', 'Newest first'],
@@ -428,6 +443,7 @@ export function renderLibrary(ctx) {
     if (activeType === 'all') return true
     if (activeType === 'image') return ['png', 'jpg', 'jpeg', 'bmp', 'gif', 'webp'].includes(a.extension)
     if (activeType === 'audio' || activeType === 'video') return mediaKind(`x.${a.extension}`) === activeType
+    if (activeType === 'url') return a.extension === 'url' && (activeHealth === 'all' || a.link?.health?.status === activeHealth)
     return a.extension === activeType
   })
 
@@ -471,6 +487,15 @@ export function renderLibrary(ctx) {
           ${types.map(([value, label]) => pill('data-type', value, label, activeType === value)).join('')}
         </div>
 
+        ${
+          activeType === 'url'
+            ? `<div class="filter-label" id="library-health-label">Link health</div>
+               <div role="tablist" aria-labelledby="library-health-label" class="filter-row">
+                 ${healthFilters.map(([value, label]) => pill('data-health-filter', value, label, activeHealth === value)).join('')}
+               </div>`
+            : ''
+        }
+
         <div class="filter-label" id="library-collection-label">Collection</div>
         <div role="tablist" aria-labelledby="library-collection-label" class="filter-row">
           ${pill('data-collection-filter', '', 'All', !activeCollection)}
@@ -497,7 +522,8 @@ export function renderLibrary(ctx) {
           <div class="library-actions">
             ${
               canUploadHere
-                ? `<button class="toolbar-btn" id="library-bulk-upload">${icon('upload', 15)} Upload files</button>`
+                ? `<button class="toolbar-btn" id="library-bulk-upload">${icon('upload', 15)} Upload files</button>
+                   <button class="toolbar-btn" id="library-add-link">${icon('link', 15)} Add link</button>`
                 : ''
             }
             ${
@@ -539,7 +565,7 @@ export function renderLibrary(ctx) {
                         <span class="bulk-bar-count" id="bulk-count">${selectionLabel(selection.ids.size)}</span>
                         ${
                           canManage
-                            ? `<button class="btn btn-bar" id="bulk-move" ${selection.ids.size ? '' : 'disabled'}>${icon('folder', 16)} Set collection</button>`
+                            ? `<button class="btn btn-bar" id="bulk-move" ${selection.ids.size ? '' : 'disabled'}>${icon('folder', 16)} Add to collection</button>`
                             : ''
                         }
                         ${
@@ -587,6 +613,13 @@ export function renderLibrary(ctx) {
           ctx.refresh()
         })
       })
+      root.querySelectorAll('[data-health-filter]').forEach((button) => {
+        button.addEventListener('click', () => {
+          ctx.filters.health = button.dataset.healthFilter
+          ctx.refresh()
+        })
+      })
+      root.querySelector('#library-add-link')?.addEventListener('click', () => ctx.openSaveLinkSheet({ collection: activeCollection }))
 
       // Selection. A tap toggles the card in place, so the list keeps its
       // scroll position; entering or leaving selection re-renders.
@@ -870,6 +903,9 @@ export function renderAdd(ctx) {
           <button class="row" id="add-upload" style="padding:12px 14px">
             ${icon('upload', 20)} <span style="flex:1">Upload a file</span> ${icon('chevron', 16)}
           </button>
+          <button class="row" id="add-link" style="padding:12px 14px">
+            ${icon('link', 20)} <span style="flex:1">Save a link</span> ${icon('chevron', 16)}
+          </button>
           <button class="row" id="add-html" style="padding:12px 14px">
             ${icon('globe', 20)} <span style="flex:1">Save HTML or text</span> ${icon('chevron', 16)}
           </button>
@@ -908,6 +944,7 @@ export function renderAdd(ctx) {
     mount(root) {
       root.querySelector('#add-back')?.addEventListener('click', () => ctx.navigate('/'))
       root.querySelector('#add-upload')?.addEventListener('click', () => ctx.openUploadSheet())
+      root.querySelector('#add-link')?.addEventListener('click', () => ctx.openSaveLinkSheet())
       root.querySelector('#add-html')?.addEventListener('click', () => ctx.openContentSheet())
       root.querySelector('#add-collection')?.addEventListener('click', () => ctx.openCollectionCreateSheet())
     }
@@ -1470,7 +1507,12 @@ export function renderShareRecipient(ctx) {
           }
 
           ${
-            item.mimeType === 'text/html'
+            item.extension === 'url' && view.view.link
+              ? `<div style="margin-top:16px;padding:14px;border-radius:12px;background:var(--surface-2);font-size:13px;line-height:1.5">
+                   <div style="color:var(--text-2);font-size:12px">${icon('link', 14)} ${esc(view.view.link.siteName || view.view.link.host || 'Link')}</div>
+                   <div style="font-weight:560;word-break:break-all;margin-top:4px">${esc(view.view.link.url)}</div>
+                 </div>`
+              : item.mimeType === 'text/html'
               ? `<div style="margin-top:16px">
                    <iframe class="preview-frame" title="Artifact preview"
                      sandbox="${esc(sharePreviewSandbox(view.view))}"
@@ -1487,9 +1529,14 @@ export function renderShareRecipient(ctx) {
           }
 
           <div style="display:flex;gap:9px;margin-top:16px">
-            <a class="btn btn-secondary" style="flex:1;text-decoration:none;color:var(--text)"
+            ${
+              item.extension === 'url' && view.view.link && linkHref(view.view.link.url)
+                ? `<a class="btn btn-primary" style="flex:1;text-decoration:none;color:#fff"
+                     href="${esc(linkHref(view.view.link.url))}" target="_blank" rel="noopener noreferrer">${icon('globe', 17)} Open link</a>`
+                : `<a class="btn btn-secondary" style="flex:1;text-decoration:none;color:var(--text)"
                href="${safeUrl(ctx.shareOpenUrl(item.id, item.mimeType === 'text/html'))}"
-               target="_blank" rel="noopener noreferrer">${item.mimeType === 'text/html' ? 'Open page' : 'Open'}</a>
+               target="_blank" rel="noopener noreferrer">${item.mimeType === 'text/html' ? 'Open page' : 'Open'}</a>`
+            }
             ${
               view.view.allowDownload
                 ? `<a class="btn btn-primary" style="flex:1;text-decoration:none;color:#fff"

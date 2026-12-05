@@ -1298,12 +1298,14 @@ ctx.openAddSheet = () => {
     title: 'Add to library',
     content: `
       <button class="row" id="sheet-upload">${icon('upload', 20)} <span style="flex:1">Upload a file</span></button>
+      <button class="row" id="sheet-link">${icon('link', 20)} <span style="flex:1">Save a link</span></button>
       <button class="row" id="sheet-content">${icon('globe', 20)} <span style="flex:1">Save HTML or text</span></button>
       <button class="row" id="sheet-collection">${icon('folder', 20)} <span style="flex:1">Create a collection</span></button>
       <button class="row" id="sheet-go-add">${icon('ai', 20)} <span style="flex:1">Connected AI apps</span></button>
     `,
     onMount(handle) {
       handle.body.querySelector('#sheet-upload')?.addEventListener('click', () => ctx.openUploadSheet())
+      handle.body.querySelector('#sheet-link')?.addEventListener('click', () => ctx.openSaveLinkSheet())
       handle.body.querySelector('#sheet-content')?.addEventListener('click', () => ctx.openContentSheet())
       handle.body.querySelector('#sheet-collection')?.addEventListener('click', () =>
         ctx.openCollectionCreateSheet()
@@ -1630,11 +1632,11 @@ ctx.openContentSheet = () => {
 
 function collectionPickerField(prefix) {
   return field(
-    'Collection',
-    `<div id="${prefix}-collections" class="collection-picker" role="group" aria-label="Collection">
+    'Collections',
+    `<div id="${prefix}-collections" class="collection-picker" role="group" aria-label="Collections">
        <span style="font-size:12.5px;color:var(--text-3)">Loading collections…</span>
      </div>`,
-    'Optional. A file sits in one collection.'
+    'Optional. Pick as many as fit.'
   )
 }
 
@@ -1650,12 +1652,11 @@ function collectionChip(collection, pressed) {
     </button>`
 }
 
-function mountCollectionPicker(root, prefix, workspaceSelector) {
+function mountCollectionPicker(root, prefix, workspaceSelector, { preselect = null } = {}) {
   const host = root.querySelector(`#${prefix}-collections`)
   const select = root.querySelector(workspaceSelector)
   if (!host) return
-  // One collection at most: picking a chip replaces the previous pick, and
-  // picking the chosen one again clears it.
+  // Chips toggle: an artifact can be filed into any number of collections.
   const selected = new Set()
 
   const paint = (collections) => {
@@ -1666,8 +1667,8 @@ function mountCollectionPicker(root, prefix, workspaceSelector) {
       chip.addEventListener('click', () => {
         const id = chip.dataset.pick
         const was = selected.has(id)
-        selected.clear()
-        if (!was) selected.add(id)
+        if (was) selected.delete(id)
+        else selected.add(id)
         paint(collections)
       })
     })
@@ -1685,7 +1686,6 @@ function mountCollectionPicker(root, prefix, workspaceSelector) {
         if (!name) return
         const created = await attempt(() => api.createCollection({ name, workspaceId: select?.value }))
         if (!created?.collection) return
-        selected.clear()
         selected.add(created.collection.id)
         collections.push({ id: created.collection.id, name })
         paint(collections)
@@ -1705,7 +1705,8 @@ function mountCollectionPicker(root, prefix, workspaceSelector) {
   const load = async () => {
     selected.clear()
     // Saving from a filtered library files into that collection by default.
-    if (select?.value === state.currentWorkspaceId && ctx.filters.collectionId) selected.add(ctx.filters.collectionId)
+    const preferred = preselect || ctx.filters.collectionId
+    if (select?.value === state.currentWorkspaceId && preferred) selected.add(preferred)
     try {
       const result = await api.collections(select?.value || undefined)
       paint(result?.collections || [])
@@ -1719,9 +1720,9 @@ function mountCollectionPicker(root, prefix, workspaceSelector) {
 }
 
 /**
- * Choose the one collection for a set of artifacts (one or many) in a
- * workspace: an existing collection, a new one, or none. Applying moves every
- * artifact out of whatever collection it was in.
+ * Choose a collection for a set of artifacts in a workspace: an existing
+ * collection or a new one, which they join alongside their other collections,
+ * or none, which takes them out of every collection.
  */
 async function openCollectionChooser({ title, intro, workspaceId, artifacts, currentId = null }) {
   let collections = []
@@ -1762,7 +1763,7 @@ async function openCollectionChooser({ title, intro, workspaceId, artifacts, cur
         <div id="collection-new-wrap" style="padding:0 0 8px 30px;${collections.length ? 'display:none' : ''}">
           <input id="collection-new-name" class="input" type="text" placeholder="Collection name" aria-label="New collection name">
         </div>
-        ${option('', 'No collection', 'Take them out of their collection', false)}
+        ${option('', 'No collection', 'Take them out of every collection', false)}
       </div>`,
     actions: [
       {
@@ -1793,7 +1794,7 @@ async function openCollectionChooser({ title, intro, workspaceId, artifacts, cur
           if (!result) return
           const count = result.moved === 1 ? '1 artifact' : `${result.moved} artifacts`
           const skipped = result.skipped?.length ? ` · ${result.skipped.length} skipped` : ''
-          toast(collectionId ? `Moved ${count} to ${name}${skipped}` : `Took ${count} out of their collection${skipped}`, 'success')
+          toast(collectionId ? `Added ${count} to ${name}${skipped}` : `Took ${count} out of their collections${skipped}`, 'success')
           closeSheet()
           ctx.clearSelection({ render: false })
           await loadCollections()
@@ -1814,22 +1815,365 @@ async function openCollectionChooser({ title, intro, workspaceId, artifacts, cur
   })
 }
 
-/** The one collection an artifact is in, chosen from its page. */
-ctx.openArtifactCollectionsSheet = (artifact) =>
-  openCollectionChooser({
-    title: 'Collection',
-    intro: `Choose the collection “${esc(artifact.title)}” belongs to. An artifact is in one collection at a time.`,
-    workspaceId: artifact.workspaceId,
-    artifacts: [artifact],
-    currentId: (artifact.collections || [])[0]?.id || null
+/** The collections an artifact is in, chosen from its page. */
+ctx.openArtifactCollectionsSheet = (artifact) => openArtifactCollectionsTicks(artifact)
+
+/**
+ * An artifact's collections, as ticks: tick to add, untick to remove.
+ * Unticking every one leaves it in the workspace with no collection.
+ */
+async function openArtifactCollectionsTicks(artifact) {
+  let collections = []
+  try {
+    collections = (await api.collections(artifact.workspaceId))?.collections || []
+  } catch (error) {
+    toast(error.message, 'error')
+    return
+  }
+  const current = new Set((artifact.collections || []).map((c) => c.id))
+  sheet({
+    title: 'Collections',
+    content: `
+      <p style="font-size:13px;color:var(--text-2);margin:0 0 6px;line-height:1.5">
+        Choose every collection “${esc(artifact.title)}” belongs in. It can be in several, or in none.
+      </p>
+      <div id="link-collections">
+        ${collections
+          .map(
+            (col) => `
+          <label class="row" style="padding:11px 0;cursor:pointer">
+            <input type="checkbox" value="${esc(col.id)}" ${current.has(col.id) ? 'checked' : ''}
+              style="width:18px;height:18px;margin:0;accent-color:var(--accent)">
+            <span style="flex:1;min-width:0;font-size:14px;font-weight:560">${icon('folder', 15)} ${esc(col.name)}</span>
+          </label>`
+          )
+          .join('')}
+        <div style="display:flex;gap:8px;margin-top:8px">
+          <input id="link-collection-new" class="input" type="text" placeholder="New collection" aria-label="New collection name">
+        </div>
+      </div>`,
+    actions: [
+      {
+        label: 'Save',
+        variant: 'primary',
+        keepOpen: true,
+        onClick: async () => {
+          const panel = document.querySelector('.sheet')
+          const wanted = new Set(
+            [...(panel?.querySelectorAll('#link-collections input[type="checkbox"]:checked') || [])].map((i) => i.value)
+          )
+          const newName = panel?.querySelector('#link-collection-new')?.value?.trim()
+          if (newName) {
+            const created = await attempt(() => api.createCollection({ name: newName, workspaceId: artifact.workspaceId }))
+            if (!created?.collection) return
+            wanted.add(created.collection.id)
+          }
+          for (const id of wanted) if (!current.has(id)) await attempt(() => api.addToCollection(id, [artifact.id]))
+          for (const id of current) if (!wanted.has(id)) await attempt(() => api.removeFromCollection(id, artifact.id))
+          closeSheet()
+          toast(wanted.size ? `In ${wanted.size} collection${wanted.size === 1 ? '' : 's'}` : 'Not in any collection now', 'success')
+          await loadCollections()
+          void refresh({ reload: true })
+        }
+      }
+    ]
+  })
+}
+
+/** The message and actions shown when a link is already in the workspace. */
+function duplicateNotice(duplicate, collection) {
+  if (!duplicate) return ''
+  if (!duplicate.readable) {
+    return `<div class="card" style="padding:12px;background:var(--warning-weak);border-color:#fedf89;font-size:13px;color:var(--warning)">
+      ${icon('alert', 15)} This link is already saved in this workspace.</div>`
+  }
+  const inIt = collection && (duplicate.collections || []).some((c) => c.id === collection.id)
+  return `<div class="card" style="padding:12px;background:var(--warning-weak);border-color:#fedf89">
+      <div style="font-size:13px;color:var(--warning);line-height:1.5">
+        ${icon('alert', 15)} Already saved as <strong>${esc(duplicate.title)}</strong>.
+        ${collection && inIt ? ` It is already in ${esc(collection.name)}.` : ''}
+      </div>
+      <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap">
+        <button type="button" class="btn btn-secondary" data-dup-open="${esc(duplicate.id)}" style="min-height:34px;font-size:13px">Open it</button>
+        ${
+          collection && !inIt
+            ? `<button type="button" class="btn btn-primary" data-dup-add="${esc(duplicate.id)}" style="min-height:34px;font-size:13px">
+                 ${icon('plus', 14)} Add it to ${esc(collection.name)}</button>`
+            : ''
+        }
+      </div>
+    </div>`
+}
+
+/**
+ * Quick capture: paste a link, see what the page says, adjust, save. The
+ * page is read as soon as the address looks complete; nothing waits on it.
+ */
+ctx.openSaveLinkSheet = ({ collection = null } = {}) => {
+  let preview = null
+  let previewFor = ''
+  let duplicate = null
+  const edited = { title: false, description: false }
+  const activeCollection =
+    collection || (ctx.filters.collectionId
+      ? (state.collections || []).find((c) => c.id === ctx.filters.collectionId) || null
+      : null)
+
+  sheet({
+    title: activeCollection ? `Save a link to ${activeCollection.name}` : 'Save a link',
+    content: `
+      <div>
+        ${field(
+          'Link',
+          `<input id="link-url" class="input" type="url" inputmode="url" autocomplete="off" spellcheck="false"
+             placeholder="https://… or notion://, \\\\server\\share">`,
+          'Web pages, internal tools, Notion or Confluence pages, file shares and app links.'
+        )}
+        <div id="link-preview" aria-live="polite" style="margin:-4px 0 14px"></div>
+        ${field('Title', '<input id="link-title" class="input" type="text" placeholder="Read from the page">')}
+        ${field('Description', '<textarea id="link-description" class="input" rows="2" placeholder="Read from the page"></textarea>')}
+        ${field('Notes', '<textarea id="link-notes-new" class="input" rows="3" placeholder="Why it matters (optional)"></textarea>')}
+        ${field('Tags', '<input id="link-tags" class="input" type="text" placeholder="pricing, competitor">', 'Optional. Separate tags with commas.')}
+        ${field('Workspace', `<select id="link-workspace" class="input">${workspaceOptions()}</select>`)}
+        ${collectionPickerField('link')}
+      </div>`,
+    actions: [
+      {
+        label: 'Save link',
+        variant: 'primary',
+        keepOpen: true,
+        onClick: async () => {
+          const panel = document.querySelector('.sheet')
+          const url = panel?.querySelector('#link-url')?.value?.trim()
+          if (!url) {
+            toast('Paste a link first', 'error')
+            return
+          }
+          const title = panel.querySelector('#link-title').value.trim()
+          const description = panel.querySelector('#link-description').value.trim()
+          const fromPage = preview && previewFor === url ? preview.metadata : null
+          try {
+            const result = await api.createLink({
+              url,
+              workspaceId: panel.querySelector('#link-workspace').value,
+              // Only what the person typed counts as theirs; the page's own
+              // title stays replaceable by a later refresh.
+              title: edited.title && title ? title : undefined,
+              description: edited.description && description ? description : undefined,
+              notes: panel.querySelector('#link-notes-new').value,
+              tags: panel.querySelector('#link-tags').value.split(',').map((t) => t.trim()).filter(Boolean),
+              collectionIds: pickedCollections(panel, 'link'),
+              metadata: fromPage || undefined
+            })
+            closeSheet()
+            toast('Link saved', 'success')
+            await loadCollections()
+            await loadArtifacts()
+            navigate(`/a/${encodeURIComponent(result.artifact.id)}`)
+          } catch (error) {
+            if (error?.code === 'DUPLICATE_LINK') {
+              duplicate = { ...(error.details?.existing || {}) }
+              paintPreview(panel)
+              return
+            }
+            if (error?.status !== 401) toast(error?.message || 'Could not save the link', 'error')
+          }
+        }
+      }
+    ],
+    onMount(handle) {
+      mountCollectionPicker(handle.body, 'link', '#link-workspace', {
+        preselect: activeCollection?.id || null
+      })
+      const urlInput = handle.body.querySelector('#link-url')
+      const titleInput = handle.body.querySelector('#link-title')
+      const descInput = handle.body.querySelector('#link-description')
+      titleInput.addEventListener('input', () => (edited.title = Boolean(titleInput.value.trim())))
+      descInput.addEventListener('input', () => (edited.description = Boolean(descInput.value.trim())))
+
+      let timer = null
+      const run = async () => {
+        const url = urlInput.value.trim()
+        if (!url || url === previewFor) return
+        previewFor = url
+        preview = { loading: true }
+        duplicate = null
+        paintPreview(handle.body)
+        try {
+          const result = await api.previewLink(url, handle.body.querySelector('#link-workspace').value)
+          if (previewFor !== url) return
+          preview = result
+          duplicate = result.duplicate
+          if (result.metadata?.title && !edited.title) titleInput.value = result.metadata.title
+          if (result.metadata?.description && !edited.description) descInput.value = result.metadata.description
+        } catch (error) {
+          if (previewFor !== url) return
+          preview = { error: error.message }
+        }
+        paintPreview(handle.body)
+      }
+      urlInput.addEventListener('input', () => {
+        clearTimeout(timer)
+        timer = setTimeout(run, 650)
+      })
+      urlInput.addEventListener('paste', () => {
+        clearTimeout(timer)
+        timer = setTimeout(run, 50)
+      })
+      handle.body.querySelector('#link-workspace')?.addEventListener('change', () => {
+        previewFor = ''
+        void run()
+      })
+      setTimeout(() => urlInput.focus(), 60)
+    }
   })
 
-/** Library bulk action: put every selected artifact in one collection. */
+  function paintPreview(root) {
+    const host = root?.querySelector('#link-preview')
+    if (!host) return
+    if (duplicate) {
+      host.innerHTML = duplicateNotice(duplicate, activeCollection)
+      host.querySelector('[data-dup-open]')?.addEventListener('click', () => {
+        closeSheet()
+        navigate(`/a/${encodeURIComponent(duplicate.id)}`)
+      })
+      host.querySelector('[data-dup-add]')?.addEventListener('click', async () => {
+        const done = await attempt(() => api.addToCollection(activeCollection.id, [duplicate.id]), `Added to ${activeCollection.name}`)
+        if (!done) return
+        closeSheet()
+        await loadCollections()
+        void refresh({ reload: true })
+      })
+      return
+    }
+    if (!preview) {
+      host.innerHTML = ''
+      return
+    }
+    const line = (html) => `<div style="font-size:12.5px;color:var(--text-2);display:flex;gap:7px;align-items:center;line-height:1.45">${html}</div>`
+    if (preview.loading) host.innerHTML = line(`${spinner(true)} Reading the page…`)
+    else if (preview.error) host.innerHTML = line(`${icon('alert', 15)} ${esc(preview.error)}`)
+    else if (preview.metadata) {
+      host.innerHTML = line(`${icon('check', 15)} Found “${esc(preview.metadata.title || preview.link?.host || 'page')}”${
+        preview.health?.status === 'BROKEN' ? ` · <span style="color:var(--danger)">${esc(preview.health.detail)}</span>` : ''
+      }`)
+    } else host.innerHTML = line(`${icon('link', 15)} ${esc(preview.metadataDetail || 'Nothing to read; you can still save it.')}`)
+  }
+}
+
+/** Address, title, description and notes. A new address is kept as a new version. */
+ctx.openEditLinkSheet = (artifact) => {
+  const link = artifact.link || {}
+  sheet({
+    title: 'Edit link',
+    content: `
+      <div>
+        ${field('Link', `<input id="edit-link-url" class="input" type="url" value="${esc(link.url || '')}" spellcheck="false">`,
+          'Changing the address keeps the old one in Address history.')}
+        ${field('Title', `<input id="edit-link-title" class="input" type="text" value="${esc(artifact.title)}">`,
+          link.titleSource === 'USER' ? 'Clear it to use the page title again.' : 'From the page. Type to replace it.')}
+        ${field('Description', `<textarea id="edit-link-description" class="input" rows="3">${esc(artifact.description || '')}</textarea>`)}
+        ${field('Notes', `<textarea id="edit-link-notes" class="input" rows="4">${esc(link.notes || '')}</textarea>`)}
+        <div id="edit-link-dup"></div>
+      </div>`,
+    actions: [
+      {
+        label: 'Save',
+        variant: 'primary',
+        keepOpen: true,
+        onClick: async () => {
+          const panel = document.querySelector('.sheet')
+          const patch = {}
+          const url = panel.querySelector('#edit-link-url').value.trim()
+          const title = panel.querySelector('#edit-link-title').value.trim()
+          const description = panel.querySelector('#edit-link-description').value.trim()
+          const notes = panel.querySelector('#edit-link-notes').value
+          if (url !== link.url) patch.url = url
+          if (title !== artifact.title) patch.title = title
+          if (description !== (artifact.description || '')) patch.description = description
+          if (notes !== (link.notes || '')) patch.notes = notes
+          if (!Object.keys(patch).length) return closeSheet()
+          try {
+            await api.updateLink(artifact.id, patch)
+            closeSheet()
+            toast(patch.url ? 'Address changed' : 'Link updated', 'success')
+            void refresh({ reload: true })
+          } catch (error) {
+            if (error?.code === 'DUPLICATE_LINK') {
+              const host = panel.querySelector('#edit-link-dup')
+              host.innerHTML = duplicateNotice(error.details?.existing || { readable: false }, null)
+              host.querySelector('[data-dup-open]')?.addEventListener('click', () => {
+                closeSheet()
+                navigate(`/a/${encodeURIComponent(error.details.existing.id)}`)
+              })
+              return
+            }
+            toast(error?.message || 'Could not save', 'error')
+          }
+        }
+      }
+    ]
+  })
+}
+
+/** Link another artifact of the workspace to this one. */
+ctx.openRelateSheet = async (artifact) => {
+  let items = []
+  try {
+    items = ((await api.listArtifacts({ workspaceId: artifact.workspaceId, sort: 'updated', limit: 100 }))?.artifacts || []).filter(
+      (x) => x.id !== artifact.id
+    )
+  } catch (error) {
+    toast(error.message, 'error')
+    return
+  }
+  const taken = new Set([...(artifact.related?.related || []), ...(artifact.related?.attachments || [])].map((e) => e.artifactId))
+  const rows = (q) =>
+    items
+      .filter((x) => !q || x.title.toLowerCase().includes(q))
+      .slice(0, 40)
+      .map(
+        (x) => `
+        <button class="row" data-relate="${esc(x.id)}" ${taken.has(x.id) ? 'disabled' : ''} style="padding:9px 0;text-align:left">
+          ${x.extension === 'url' ? icon('link', 18) : icon('file', 18)}
+          <span style="flex:1;min-width:0">
+            <span style="display:block;font-size:14px;font-weight:560;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(x.title)}</span>
+            <span style="display:block;font-size:11.5px;color:var(--text-2)">${taken.has(x.id) ? 'Already linked' : esc(kindLabel(x.extension))}</span>
+          </span>
+        </button>`
+      )
+      .join('') || '<p style="font-size:13px;color:var(--text-2)">No matching artifacts.</p>'
+  sheet({
+    title: 'Link an artifact',
+    content: `
+      <input id="relate-q" class="input" type="search" placeholder="Search this workspace" aria-label="Search artifacts" style="margin-bottom:8px">
+      <div id="relate-list">${rows('')}</div>`,
+    onMount(handle) {
+      const list = handle.body.querySelector('#relate-list')
+      const wire = () =>
+        list.querySelectorAll('[data-relate]').forEach((button) =>
+          button.addEventListener('click', async () => {
+            const done = await attempt(() => api.relateArtifact(artifact.id, button.dataset.relate, 'RELATED'), 'Linked')
+            if (!done) return
+            closeSheet()
+            void refresh({ reload: true })
+          })
+        )
+      handle.body.querySelector('#relate-q')?.addEventListener('input', (e) => {
+        list.innerHTML = rows(e.target.value.trim().toLowerCase())
+        wire()
+      })
+      wire()
+    }
+  })
+}
+
+/** Library bulk action: add every selected artifact to a collection. */
 ctx.openBulkCollectionSheet = (artifacts) => {
   if (!artifacts.length) return
   return openCollectionChooser({
-    title: artifacts.length === 1 ? 'Move 1 artifact' : `Move ${artifacts.length} artifacts`,
-    intro: 'Choose their collection. Artifacts already in another collection move out of it, since an artifact is in one collection at a time.',
+    title: artifacts.length === 1 ? 'Add 1 artifact to a collection' : `Add ${artifacts.length} artifacts to a collection`,
+    intro: 'They join this collection and stay in any others they are already in.',
     workspaceId: state.currentWorkspaceId || artifacts[0].workspaceId,
     artifacts
   })
@@ -3226,7 +3570,10 @@ ctx.openArtifactMenuSheet = (artifact) => {
           : ''
       }
       ${
-        artifact.canWrite
+        artifact.canWrite && artifact.extension === 'url'
+          ? `<button class="row" id="art-edit-link">${icon('link', 19)} <span style="flex:1">Edit link</span></button>
+             <button class="row" id="art-tags">${icon('tag', 19)} <span style="flex:1">Manage tags</span></button>`
+          : artifact.canWrite
           ? `<button class="row" id="art-rename">${icon('file', 19)} <span style="flex:1">Rename</span></button>
              <button class="row" id="art-tags">${icon('tag', 19)} <span style="flex:1">Manage tags</span></button>
              <button class="row" id="art-newversion">${icon('upload', 19)} <span style="flex:1">Upload a new version</span></button>`
@@ -3234,7 +3581,7 @@ ctx.openArtifactMenuSheet = (artifact) => {
       }
       ${
         artifact.canManageCollections
-          ? `<button class="row" id="art-collections">${icon('folder', 19)} <span style="flex:1">Change collection</span></button>`
+          ? `<button class="row" id="art-collections">${icon('folder', 19)} <span style="flex:1">${artifact.extension === 'url' ? 'Collections' : 'Change collection'}</span></button>`
           : ''
       }
       <button class="row" id="art-copy">${icon('link', 19)} <span style="flex:1">Copy canonical link</span></button>
@@ -3253,6 +3600,7 @@ ctx.openArtifactMenuSheet = (artifact) => {
         window.location.href = `/api/v1/artifacts/${encodeURIComponent(artifact.id)}/content?download=1`
         closeSheet()
       })
+      handle.body.querySelector('#art-edit-link')?.addEventListener('click', () => ctx.openEditLinkSheet(artifact))
       handle.body.querySelector('#art-rename')?.addEventListener('click', () =>
         ctx.openEditNameSheetForArtifact(artifact)
       )

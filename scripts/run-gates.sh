@@ -18,7 +18,7 @@ if ! flock -n 9; then
   exit 3
 fi
 
-ALL=(build check-imports check-undefined test-preview test-preview-security test-preview-ui test-authz test-index-sync test-semantic test-extract test-autotag test-mcp-jobs test-tag-decisions test-oauth test-auth-model test-share-domains test-workspace-manage test-handoffs test-library-bulk test-media)
+ALL=(build check-imports check-undefined test-preview test-preview-security test-preview-ui test-authz test-index-sync test-semantic test-extract test-autotag test-mcp-jobs test-tag-decisions test-oauth test-auth-model test-share-domains test-workspace-manage test-handoffs test-library-bulk test-media test-links)
 GATES=("$@")
 [ ${#GATES[@]} -eq 0 ] && GATES=("${ALL[@]}")
 
@@ -77,6 +77,9 @@ run_gate() {
     # Headless: audio and video limits, parted uploads into R2 multipart,
     # signature checks and ranged playback delivery.
     test-media)            node scripts/test-media.mjs ;;
+    # Headless: links (URL artifacts) with the outside web faked: metadata,
+    # favicon/OG image, health, duplicates, several collections, attachments, MCP.
+    test-links)            node scripts/test-links.mjs ;;
     *) echo "unknown gate: $g" >&2; return 1 ;;
   esac > "$log" 2>&1
   rc=$?

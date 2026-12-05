@@ -24,6 +24,7 @@ import {
   brandUrl
 } from './ui.js'
 import { lineageCard, wireLineage } from './handoffs.js'
+import { linkHero, linkHref, linkNotesCard, linkSubtitle, relatedCard, wireLinkDetail } from './links.js'
 
 // ---------------------------------------------------------------
 // Artifact detail (§82)
@@ -80,6 +81,7 @@ export function renderArtifactDetail(ctx) {
   const tagState = a.tagsByState || { confirmed: [], suggested: [], rejected: [] }
   const canEditTags = Boolean(a.canWrite)
   const versions = detail.versions || []
+  const isLink = a.extension === 'url' && Boolean(a.link)
   const isHtml = a.mimeType === 'text/html'
   const isImage = ['image/png', 'image/jpeg', 'image/bmp', 'image/gif', 'image/webp'].includes(a.mimeType)
   const media = (a.mimeType || '').startsWith('audio/') ? 'audio' : (a.mimeType || '').startsWith('video/') ? 'video' : null
@@ -115,7 +117,9 @@ export function renderArtifactDetail(ctx) {
         ${statusBanner}
 
         ${
-          isHtml
+          isLink
+            ? linkHero(a)
+            : isHtml
             ? `<div class="card" style="padding:0;overflow:hidden;margin-bottom:14px">
                  <iframe class="preview-frame" title="Preview of ${esc(a.title)}"
                    sandbox="${esc(previewSandbox(a))}" referrerpolicy="no-referrer" loading="lazy"
@@ -162,8 +166,8 @@ export function renderArtifactDetail(ctx) {
         <div class="card" style="padding:16px">
           <h1 style="font-size:19px;font-weight:650;margin:0;line-height:1.3;letter-spacing:-0.01em">${esc(a.title)}</h1>
           <div style="font-size:12.5px;color:var(--text-2);margin-top:6px">
-            ${esc(extLabel(a.extension))} · ${esc(formatBytes(a.sizeBytes))} ·
-            ${a.versionCount > 1 ? `${a.versionCount} versions · ` : ''}Updated ${esc(timeAgo(a.updatedAt))}
+            ${isLink ? `Link · ${esc(linkSubtitle(a))}` : `${esc(extLabel(a.extension))} · ${esc(formatBytes(a.sizeBytes))}`} ·
+            ${a.versionCount > 1 ? `${a.versionCount} ${isLink ? 'addresses' : 'versions'} · ` : ''}Updated ${esc(timeAgo(a.updatedAt))}
           </div>
 
           ${
@@ -243,6 +247,8 @@ export function renderArtifactDetail(ctx) {
           </div>
         </div>
 
+        ${isLink ? linkNotesCard(a) : ''}
+
         <div class="card" style="padding:16px;margin-top:12px">
           <div style="display:flex;justify-content:space-between;gap:8px;text-align:center">
             <div style="flex:1">
@@ -298,6 +304,8 @@ export function renderArtifactDetail(ctx) {
 
         ${lineageCard(a)}
 
+        ${relatedCard(a)}
+
         <button class="btn btn-secondary btn-block" id="detail-handoff" style="margin-top:12px">
           ${icon('share', 17)} Hand off to another AI tool
         </button>
@@ -307,7 +315,7 @@ export function renderArtifactDetail(ctx) {
         ${
           versions.length > 1
             ? `<button class="btn btn-secondary btn-block" id="detail-versions" style="margin-top:12px">
-                 ${icon('clock', 17)} Version history (${versions.length})
+                 ${icon('clock', 17)} ${isLink ? 'Address history' : 'Version history'} (${versions.length})
                </button>`
             : ''
         }
@@ -324,7 +332,12 @@ export function renderArtifactDetail(ctx) {
             ${icon('share', 18)} Share
           </button>
           ${
-            a.canDownload
+            isLink && linkHref(a.link.url)
+              ? `<a class="btn btn-primary" id="detail-open-link" style="flex:1;text-decoration:none;color:#fff"
+                   href="${esc(linkHref(a.link.url))}" target="_blank" rel="noopener noreferrer">
+                   ${icon('globe', 18)} Open link
+                 </a>`
+              : a.canDownload
               ? `<a class="btn btn-primary" id="detail-download" style="flex:1;text-decoration:none;color:#fff"
                    href="${safeUrl(`/api/v1/artifacts/${encodeURIComponent(a.id)}/content?download=1`)}" download>
                    ${icon('download', 18)} Download
@@ -341,6 +354,8 @@ export function renderArtifactDetail(ctx) {
       root.querySelector('#detail-versions')?.addEventListener('click', () => ctx.openVersionsSheet(a))
       root.querySelector('#detail-handoff')?.addEventListener('click', () => ctx.openHandoffSheet(a))
       wireLineage(root, ctx)
+      if (isLink) wireLinkDetail(root, ctx, a)
+      else if (a.related) wireLinkDetail(root, ctx, a)
       // A text file is fetched as text and set with textContent, never as HTML.
       const textHost = root.querySelector('#detail-text')
       if (textHost) {
@@ -389,8 +404,8 @@ export function renderArtifactDetail(ctx) {
 }
 
 /**
- * The collection this artifact is in (one at most). The chip opens the library
- * filtered to it; people who can manage collections also get × and "Change".
+ * The collections this artifact is in. Each chip opens the library filtered to
+ * it; people who can manage collections also get × and "Add to another".
  */
 function collectionsBlock(a) {
   const collections = a.collections || []
@@ -398,7 +413,7 @@ function collectionsBlock(a) {
   if (!collections.length && !canManage) return ''
   return `
     <div style="margin-top:13px">
-      <div style="font-size:11.5px;color:var(--text-2);margin-bottom:7px">Collection</div>
+      <div style="font-size:11.5px;color:var(--text-2);margin-bottom:7px">Collections</div>
       <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center">
         ${collections
           .map(
@@ -423,7 +438,7 @@ function collectionsBlock(a) {
           canManage
             ? `<button class="btn btn-ghost" id="detail-collection-add"
                  style="min-height:30px;padding:0 9px;font-size:12.5px">
-                 ${icon(collections.length ? 'folder' : 'plus', 14)} ${collections.length ? 'Change' : 'Add to a collection'}
+                 ${icon('plus', 14)} ${collections.length ? 'Add to another' : 'Add to a collection'}
                </button>`
             : ''
         }

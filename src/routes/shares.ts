@@ -13,6 +13,7 @@
  *   GET    /api/v1/shares/:token/view    → the shared item, external view only
  */
 
+import { loadLink } from '../lib/links'
 import { Hono } from 'hono'
 import type { AppEnv } from '../middleware'
 import { guarded, rateLimit, requirePrincipal } from '../middleware'
@@ -52,6 +53,12 @@ import { previewCspFor } from '../lib/htmlpreview'
 import { buildPreviewDescriptor } from '../lib/preview'
 import { publicOrigin, shareDomainOf, shareOriginForWorkspace } from '../lib/sharedomains'
 import type { ShareRow } from '../types'
+
+/** The parts of a link a share recipient sees: where it goes, never notes or health. */
+async function sharedLinkView(db: D1Database, artifactId: string) {
+  const row = await loadLink(db, artifactId)
+  return row ? { url: row.url, host: row.host, scheme: row.scheme, siteName: row.site_name } : null
+}
 
 const shares = new Hono<AppEnv>()
 
@@ -628,6 +635,8 @@ shares.get(
         view: {
           ...externalShareView(share, { kind: 'ARTIFACT', artifact }),
           contentUrl: `${origin}/api/v1/shares/${token}/content`,
+          // A shared link's address is its content, so a recipient who may view it sees it.
+          ...(artifact.extension === 'url' && share.allow_view ? { link: await sharedLinkView(c.env.DB, artifact.id) } : {}),
           /**
            * How the recipient should render HTML: either a short-lived signed
            * document URL on the isolated preview origin (Interactive), or a

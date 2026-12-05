@@ -193,6 +193,8 @@ export function kindLabel(extension) {
     case 'mov':
     case 'webm':
       return 'Video'
+    case 'url':
+      return 'Link'
     case 'md':
     case 'markdown':
     case 'txt':
@@ -319,7 +321,8 @@ export function fileBadge(extension) {
     pdf: ['#fef3f2', '#b42318'],
     docx: ['#eef9dc', '#4e7a00'],
     html: ['#f3e8ff', '#7e22ce'],
-    md: ['#eef4ff', '#3538cd']
+    md: ['#eef4ff', '#3538cd'],
+    url: ['#e8f1ff', '#1d4ed8']
   }
   const [bg, fg] = palette[ext] ||
     (['png', 'jpg', 'jpeg', 'bmp', 'gif', 'webp'].includes(ext)

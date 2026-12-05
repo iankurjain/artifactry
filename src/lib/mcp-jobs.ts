@@ -26,6 +26,10 @@
  */
 
 import type { ArtifactRow, Env, Principal } from '../types'
+import { forbiddenFetchHost } from './fetchguard'
+import { loadArtifactFor } from './access'
+import { collectionsOf } from './collections'
+import { DuplicateLinkError, createLink, enrichNewLink, loadLink, parseLinkInput, type ParsedLink, type UrlArtifactRow } from './links'
 import {
   createArtifact,
   createVersion,
@@ -300,6 +304,36 @@ export const MCP_TOOLS: McpToolDefinition[] = [
         },
       },
       required: ['artifact']
+    }
+  },
+  {
+    name: 'save_link',
+    title: 'Save a link',
+    // Reads the linked page (title, description, icon) and checks it responds, so it reaches outside Artifactry.
+    annotations: WRITES_FETCHES,
+    description:
+      'Save a link (URL) to the library as its own artifact: a web page, an internal tool, a Notion or Confluence ' +
+      'page, a file share path or an app deep link (notion://, slack://, \\\\server\\share). Artifactry reads web ' +
+      "pages for their title, description and icon, and checks whether the link works. Title and description you pass " +
+      "win over the page's own. The same link is stored once per workspace: if it is already there, the existing " +
+      'artifact is returned (duplicate: true) and added to the collections you name. An artifact can be in several collections.',
+    requiredScope: 'artifact.write',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        url: { type: 'string', description: 'The link. A bare domain such as example.com/page is read as https' },
+        title: { type: 'string', description: "Optional; defaults to the page's own title" },
+        description: { type: 'string', description: "Optional; defaults to the page's own description" },
+        notes: { type: 'string', description: 'Optional notes: why it matters, what to look at' },
+        workspace: { type: 'string', description: 'Target workspace name or id' },
+        collections: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Collection names or ids to put the link in'
+        },
+        tags: { type: 'array', items: { type: 'string' }, description: 'Optional tags to apply and confirm' }
+      },
+      required: ['url']
     }
   },
   {
@@ -757,6 +791,8 @@ export async function callJobTool(
         return await toolCreateVersion(env, principal, args, origin)
       case 'upload_part':
         return await toolUploadPart(env, principal, args, origin)
+      case 'save_link':
+        return await toolSaveLink(env, principal, args, origin)
       case 'share':
         return await toolShare(env, principal, args, origin)
       case 'revoke_share':
@@ -927,9 +963,13 @@ async function toolGet(
   )
   const lineage = await lineageFor(db, principal, artifact.id, origin)
   const body = args.include_text !== false ? await artifactBody(env, principal, artifact) : null
+  const linkRow = artifact.extension === 'url' ? await loadLink(db, artifact.id) : null
 
   return {
-    text: `${artifact.title} — ${origin}/a/${artifact.id}` + (body?.file ? `\n\n${body.file.content}` : ''),
+    text:
+      `${artifact.title} — ${origin}/a/${artifact.id}` +
+      (linkRow ? `\nLink: ${linkRow.url} (${linkRow.health_status.toLowerCase()})` : '') +
+      (body?.file ? `\n\n${body.file.content}` : ''),
     structured: {
       artifact_id: artifact.id,
       title: artifact.title,
@@ -960,8 +1000,23 @@ async function toolGet(
       })),
       built_from: lineage.builtFrom.map(lineageOut),
       used_in: lineage.usedIn.map(lineageOut),
+      ...(linkRow ? { link: linkOut(linkRow) } : {}),
       ...(body ?? {})
     }
+  }
+}
+
+function linkOut(row: UrlArtifactRow) {
+  return {
+    url: row.url,
+    host: row.host,
+    notes: row.notes ?? '',
+    site_name: row.site_name,
+    health: row.health_status.toLowerCase(),
+    health_detail: row.health_detail,
+    health_checked_at: row.health_checked_at,
+    final_url: row.health_final_url,
+    metadata_fetched_at: row.fetched_at
   }
 }
 
@@ -1077,22 +1132,6 @@ function extensionForMime(mime: string | null | undefined): string {
   if (bare === 'image/webp') return 'webp'
   for (const [ext, m] of Object.entries(EXTENSION_MIME)) if (m === bare) return ext
   return ''
-}
-
-/**
- * Hosts a server-side fetch must never be pointed at. Workers egress to the
- * public internet only, so this is defence in depth against a URL naming a
- * loopback, link-local or private address, or a bare internal hostname.
- */
-function forbiddenFetchHost(host: string): boolean {
-  const h = host.toLowerCase().replace(/^\[|\]$/g, '')
-  if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal')) return true
-  if (!h.includes('.') && !h.includes(':')) return true
-  if (/^(127\.|10\.|0\.|169\.254\.|192\.168\.)/.test(h)) return true
-  if (/^172\.(1[6-9]|2\d|3[01])\./.test(h)) return true
-  if (/^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(h)) return true
-  if (h === '::1' || h.startsWith('fc') || h.startsWith('fd') || h.startsWith('fe80')) return true
-  return false
 }
 
 /**
@@ -1572,11 +1611,113 @@ async function attachToCollection(
     return `No collection named "${needle}" exists in that workspace, so none was used. Create it in the app first.`
   }
 
-  // An artifact is in one collection only: this moves it out of any other.
-  const { placeInCollection } = await import('./collections')
-  await placeInCollection(db, artifact.id, collection.id, principal.userId)
+  // Joins alongside any collections the artifact is already in.
+  const { addToCollection } = await import('./collections')
+  await addToCollection(db, artifact, collection.id, principal.userId)
 
   return `Added to collection "${collection.name}".`
+}
+
+// ---------------------------------------------------------------
+// save_link
+// ---------------------------------------------------------------
+
+async function toolSaveLink(
+  env: Env,
+  principal: Principal,
+  args: Record<string, unknown>,
+  origin: string
+): Promise<ToolOutcome> {
+  const db = env.DB
+  let link: ParsedLink
+  try {
+    link = parseLinkInput(args.url)
+  } catch (err) {
+    return { text: err instanceof Error ? err.message : 'That link is not valid.', isError: true }
+  }
+  const workspace = await resolveSingleWorkspace(db, principal, args.workspace)
+  if (!workspace) return { text: 'No writable workspace is available.', isError: true }
+  if (!can(principal, 'artifact.create', workspace)) {
+    return { text: 'You do not have permission to create artifacts in that workspace.', isError: true }
+  }
+  const collectionArgs = Array.isArray(args.collections)
+    ? (args.collections as unknown[]).map(String)
+    : typeof args.collection === 'string'
+      ? [args.collection]
+      : []
+
+  const fileInto = async (artifact: ArtifactRow): Promise<string[]> => {
+    const notes: string[] = []
+    for (const name of collectionArgs.slice(0, 20)) {
+      const note = await attachToCollection(db, principal, artifact, name, workspace.id)
+      if (note) notes.push(note)
+    }
+    return notes
+  }
+
+  let artifactId: string
+  try {
+    artifactId = await createLink(env, principal, {
+      link,
+      workspace,
+      title: typeof args.title === 'string' ? args.title : null,
+      description: typeof args.description === 'string' ? args.description : null,
+      notes: typeof args.notes === 'string' ? args.notes : null
+    })
+  } catch (err) {
+    if (err instanceof DuplicateLinkError) {
+      if (!err.existing.readable) return { text: 'This link is already saved in that workspace.', isError: true }
+      const existing = await loadArtifactFor(db, err.existing.id)
+      const notes = existing ? await fileInto(existing) : []
+      return {
+        text:
+          `Already saved: "${err.existing.title}" — ${origin}/a/${err.existing.id}` +
+          (notes.length ? `\n${notes.join('\n')}` : ''),
+        structured: {
+          duplicate: true,
+          artifact_id: err.existing.id,
+          title: err.existing.title,
+          url: err.existing.url,
+          canonical_url: `${origin}/a/${err.existing.id}`
+        }
+      }
+    }
+    throw err
+  }
+
+  // Read the page now rather than in the background, so the answer carries its title.
+  if (link.fetchable) await enrichNewLink(env, principal, artifactId).catch(() => null)
+  const artifact = await loadArtifactFor(db, artifactId)
+  if (!artifact) return { text: 'The link could not be saved.', isError: true }
+
+  const appliedTags: string[] = []
+  if (Array.isArray(args.tags)) {
+    for (const raw of args.tags as unknown[]) {
+      const applied = await addTagToArtifact(db, principal, artifact.id, String(raw), artifact.organization_id).catch(() => null)
+      if (applied) appliedTags.push(applied.name)
+    }
+  }
+  const notes = await fileInto(artifact)
+  const row = await loadLink(db, artifact.id)
+  const collections = (await collectionsOf(db, [artifact.id])).get(artifact.id) ?? []
+
+  return {
+    text:
+      `Saved link "${artifact.title}" — ${origin}/a/${artifact.id}` +
+      (row ? `\nLink health: ${row.health_status.toLowerCase()}${row.health_detail ? ` (${row.health_detail})` : ''}` : '') +
+      (notes.length ? `\n${notes.join('\n')}` : ''),
+    structured: {
+      duplicate: false,
+      artifact_id: artifact.id,
+      title: artifact.title,
+      description: artifact.description,
+      canonical_url: `${origin}/a/${artifact.id}`,
+      workspace: { id: workspace.id, name: workspace.name },
+      collections: collections.map((c) => c.name),
+      tags: appliedTags,
+      ...(row ? { link: linkOut(row) } : {})
+    }
+  }
 }
 
 // ---------------------------------------------------------------
@@ -1593,6 +1734,12 @@ async function toolCreateVersion(
   const artifact = await loadArtifactByRef(db, args.artifact, originOf(args))
   if (!artifact) return { text: 'Artifact not found.', isError: true }
   await assertCan(principal, artifact, 'artifact.version.create')
+  if (artifact.extension === 'url') {
+    return {
+      text: 'This artifact is a link, so it has no file to revise. Change its address in the Artifactry app, or save another link with save_link.',
+      isError: true
+    }
+  }
 
   const uploadId = typeof args.upload_id === 'string' && args.upload_id.trim() ? args.upload_id.trim() : null
   const staged = uploadId ? await assembleUpload(env, principal, uploadId) : null

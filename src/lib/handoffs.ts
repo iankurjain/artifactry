@@ -132,7 +132,7 @@ export function mayReadArtifact(principal: Principal, artifact: ArtifactRow): bo
   })
 }
 
-function mayWriteArtifact(principal: Principal, artifact: ArtifactRow): boolean {
+export function mayWriteArtifact(principal: Principal, artifact: ArtifactRow): boolean {
   if (artifact.owner_user_id === principal.userId) return true
   return can(principal, 'artifact.update', {
     id: artifact.workspace_id,
@@ -295,7 +295,7 @@ export async function lineageFor(
       db,
       `SELECT a.*, l.id AS link_id, l.origin AS link_origin, l.created_at AS linked_at
          FROM artifact_links l JOIN artifacts a ON a.id = ${joinOn}
-        WHERE ${where} = ? AND a.deleted_at IS NULL
+        WHERE ${where} = ? AND l.kind = 'DERIVED_FROM' AND a.deleted_at IS NULL
         ORDER BY l.created_at DESC LIMIT 50`,
       [artifactId]
     )

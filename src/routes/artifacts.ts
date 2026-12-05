@@ -79,7 +79,8 @@ import {
   uploadMediaPart
 } from '../lib/mediauploads'
 import { autoTagArtifact, decideTags, tagsByState } from '../lib/tags'
-import { collectionsOf, fileIntoCollections, noteRecentView, placeInCollection, recentlyViewed } from '../lib/collections'
+import { addToCollection, collectionsOf, fileIntoCollections, noteRecentView, placeInCollection, recentlyViewed } from '../lib/collections'
+import { HEALTH_STALE_MS, linksFor, loadLink, presentLink, refreshLink, relatedFor, staleLinks, updateLink } from '../lib/links'
 
 const artifacts = new Hono<AppEnv>()
 
@@ -111,7 +112,7 @@ function taggingReport(outcome: {
 }
 
 /** Normalise an artifact row for API responses (never leaks object keys). */
-function presentArtifact(
+export function presentArtifact(
   row: Record<string, unknown>,
   extras: Record<string, unknown> = {}
 ) {
@@ -159,7 +160,7 @@ function safeParse(raw: unknown): unknown {
 }
 
 /** The workspace an upload lands in, checked server-side. */
-async function resolveUploadWorkspace(
+export async function resolveUploadWorkspace(
   c: Context<AppEnv>,
   principal: Principal,
   workspaceId: string | undefined
@@ -273,7 +274,7 @@ async function saveUpload(c: Context<AppEnv>, principal: Principal, fields: Uplo
   const filedInto = await fileIntoCollections(
     c.env.DB,
     principal,
-    { id: result.artifactId, workspace_id: workspace.id },
+    { id: result.artifactId, workspace_id: workspace.id, extension: extensionOf(filename) },
     collectionIds
   )
 
@@ -613,6 +614,12 @@ artifacts.get(
       where.push('a.status = ?')
       params.push(status)
     }
+    // Links only: their health (HEALTHY, REDIRECTED, BROKEN, UNKNOWN).
+    const health = c.req.query('health')
+    if (health) {
+      where.push('EXISTS (SELECT 1 FROM url_artifacts ua WHERE ua.artifact_id = a.id AND ua.health_status = ?)')
+      params.push(health.toUpperCase())
+    }
     // Membership is checked through collection_artifacts; the workspace bound
     // above still holds, so a collection id cannot reach another workspace.
     if (collectionId) {
@@ -669,6 +676,22 @@ artifacts.get(
     }
 
     const collectionMap = await collectionsOf(c.env.DB, page.map((r) => r.id as string))
+    const linkIds = page.filter((r) => r.extension === 'url').map((r) => r.id as string)
+    const linkMap = await linksFor(c.env.DB, linkIds)
+    // No cron on Pages: a listed link whose health is a week old is re-checked
+    // after the response, a few at a time.
+    const stale = await staleLinks(c.env.DB, linkIds, 7 * HEALTH_STALE_MS, 3)
+    if (stale.length) {
+      const env = c.env
+      const task = (async () => {
+        for (const id of stale) await refreshLink(env, id, { metadata: false }).catch(() => null)
+      })()
+      try {
+        c.executionCtx.waitUntil(task)
+      } catch {
+        /* no execution context */
+      }
+    }
 
     const wsName = new Map(readable.map((w) => [w.id, w.name]))
 
@@ -678,7 +701,8 @@ artifacts.get(
           tags: tagMap.get(row.id as string) ?? [],
           collections: collectionMap.get(row.id as string) ?? [],
           workspaceName: wsName.get(row.workspace_id as string) ?? null,
-          isOwner: row.owner_user_id === principal.userId
+          isOwner: row.owner_user_id === principal.userId,
+          ...(linkMap.has(row.id as string) ? { link: presentLink(linkMap.get(row.id as string)!) } : {})
         })
       ),
       total: totalRow?.n ?? page.length,
@@ -732,8 +756,8 @@ function auditDelete(db: D1Database, principal: Principal, artifact: ArtifactRow
 }
 
 /**
- * Puts every listed artifact in one collection (moving it out of the one it
- * was in), or in none when collectionId is null.
+ * Adds every listed artifact to one collection, alongside any collections it
+ * is already in, or takes it out of every collection when collectionId is null.
  */
 artifacts.post(
   '/bulk/collection',
@@ -772,7 +796,8 @@ artifacts.post(
         skipped.push(id)
         continue
       }
-      await placeInCollection(c.env.DB, artifact.id, collection?.id ?? null, principal.userId)
+      if (collection) await addToCollection(c.env.DB, artifact, collection.id, principal.userId)
+      else await placeInCollection(c.env.DB, artifact.id, null, principal.userId)
       moved.push(id)
     }
 
@@ -867,6 +892,21 @@ artifacts.get(
 
     const origin = new URL(c.req.url).origin
 
+    // A link opened with a day-old health result is re-checked after the response.
+    const linkRow = access.artifact.extension === 'url' ? await loadLink(c.env.DB, artifactId) : null
+    if (linkRow && linkRow.scheme.startsWith('http')) {
+      const checked = linkRow.health_checked_at ? Date.parse(linkRow.health_checked_at) : 0
+      if (Date.now() - checked > HEALTH_STALE_MS) {
+        const env = c.env
+        const task = refreshLink(env, artifactId, { metadata: linkRow.fetch_status === 'PENDING' }).catch(() => null)
+        try {
+          c.executionCtx.waitUntil(task)
+        } catch {
+          /* no execution context */
+        }
+      }
+    }
+
     /**
      * How this artifact's HTML may be rendered. Returned for every artifact so
      * the client never has to guess a mode or construct a preview URL itself:
@@ -902,7 +942,9 @@ artifacts.get(
         // Deleting is for workspace Owners and Admins, uploader or not.
         canDelete: workspace ? can(principal, 'artifact.delete', workspace) : false,
         workspace: workspace ? { name: workspace.name, type: workspace.workspace_type } : null,
-        lineage: await lineageFor(c.env.DB, principal, artifactId, origin)
+        lineage: await lineageFor(c.env.DB, principal, artifactId, origin),
+        related: await relatedFor(c.env.DB, principal, artifactId, origin),
+        ...(linkRow ? { link: presentLink(linkRow) } : {})
       }),
       versions: versions.map((v) => ({
         id: v.id,
@@ -954,6 +996,14 @@ artifacts.patch(
     )
 
     const body = await readJson<{ title?: string; description?: string; tags?: string[] }>(c)
+
+    // A link tracks whether its title and description were typed or read from
+    // the page, so its edits go through the link service.
+    if (artifact.extension === 'url' && (typeof body.title === 'string' || typeof body.description === 'string')) {
+      await updateLink(c.env, principal, artifact, { title: body.title, description: body.description })
+      body.title = undefined
+      body.description = undefined
+    }
 
     const sets: string[] = []
     const params: unknown[] = []
