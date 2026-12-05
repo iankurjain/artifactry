@@ -74,6 +74,7 @@
             <li><a href="#what-is">1. What Artifactry is</a></li>
             <li><a href="#getting-started">2. Getting started</a></li>
             <li><a href="#first-artifact">3. Your first artifact</a></li>
+            <li><a href="#links">&nbsp;&nbsp;&nbsp;Saving links</a></li>
             <li><a href="#workspaces">4. Workspaces and teams</a></li>
             <li><a href="#sharing">5. Sharing</a></li>
             <li><a href="#connect-ai">6. Connecting AI apps</a></li>
@@ -132,7 +133,7 @@
             <h2>3. Your first artifact</h2>
             <ol class="steps-list">
               <li>Choose <strong>Add</strong>, then <strong>Upload a file</strong>, and pick a file from your device.</li>
-              <li>Give it a clear title. Check the workspace it belongs in and, if you like, put it in a <strong>collection</strong>.</li>
+              <li>Give it a clear title. Check the workspace it belongs in and, if you like, put it in one or more <strong>collections</strong>.</li>
               <li>Choose <strong>Upload</strong>. Artifactry checks the file's real type, records a checksum, scans it, and pulls out its text so it's searchable.</li>
               <li>Open the artifact. You'll see <strong>suggested tags</strong> based on its content: accept the good ones, delete the rest, or add your own.</li>
             </ol>
@@ -143,18 +144,43 @@
             <h3>Web pages (HTML)</h3>
             <p>HTML artifacts open as a live preview right on the artifact page. <strong>Safe Preview</strong> renders HTML and CSS but runs no JavaScript. <strong>Interactive Preview</strong> runs scripts in an isolated sandbox with network access blocked. See <a href="#limits">Limits and file types</a> for how to switch.</p>
             <figure class="shot"><a href="/assets/guide/html-preview.webp" target="_blank" rel="noopener"><img src="/assets/guide/html-preview.webp" width="1600" height="1000" alt="A saved landing page rendered inside the artifact page" loading="lazy" decoding="async"></a><figcaption>An HTML page saved to the library, previewed in place.</figcaption></figure>
+            <h3 id="links">Links</h3>
+            <p>Not everything is a file. Save a <strong>link</strong> to a web page, an internal tool, a Notion or Confluence page, a file share (<code>\\server\share</code>) or an app link, and it becomes an artifact like any other: tags, collections, search, sharing and permissions all work the same way.</p>
+            <ol class="steps-list">
+              <li>Choose <strong>Add</strong>, then <strong>Save a link</strong>. Inside a collection, choose <strong>Add link</strong> in the Library to save it straight into that collection.</li>
+              <li>Paste the address. A bare <code>example.com/page</code> is fine; Artifactry adds <code>https://</code>.</li>
+              <li>Leave <strong>Title</strong> and <strong>Description</strong> empty to have them read from the page, or type your own. Add <strong>Notes</strong> on why it matters, tags and collections, then choose <strong>Save link</strong>.</li>
+            </ol>
+            <p>In the background Artifactry reads the page's title, description, site name, icon and preview image. Nothing waits on it: if the page can't be read, the link is still saved and you can fill in the details yourself. Anything you type wins over what the page says; clear a field to go back to the page's own text. <strong>Refresh details</strong> on the link's page reads it again.</p>
+            <figure class="shot"><a href="/assets/guide/link-detail.webp" target="_blank" rel="noopener"><img src="/assets/guide/link-detail.webp" width="1600" height="1111" alt="A saved link's page with the site's preview image, its icon and address, an Open link button, Copy address, and Link health showing Healthy with Check now and Refresh details buttons" loading="lazy" decoding="async"></a><figcaption>A link's page: preview image, address, <strong>Open link</strong>, and its health.</figcaption></figure>
+            <p><strong>Link health.</strong> Artifactry checks whether each web link still works and shows the result in the Library and on the link's page:</p>
+            <table>
+              <thead><tr><th>Status</th><th>Meaning</th></tr></thead>
+              <tbody>
+                <tr><td><strong>Healthy</strong></td><td>The page answered normally.</td></tr>
+                <tr><td><strong>Redirected</strong></td><td>The address now sends you to a different page, which is shown.</td></tr>
+                <tr><td><strong>Broken</strong></td><td>The page is missing, the server failed, or the site couldn't be reached.</td></tr>
+                <tr><td><strong>Unknown</strong> / <strong>Not checked</strong></td><td>The page needs a sign-in, or it isn't a web link (Notion, Confluence, file shares and app links), so it can't be checked from outside.</td></tr>
+              </tbody>
+            </table>
+            <p>Links are re-checked when you open them after a day, and from time to time in the Library. Choose <strong>Check now</strong> to check one immediately. In the Library, pick the <strong>Links</strong> file type and use the <strong>Link health</strong> filter to find broken ones.</p>
+            <figure class="shot"><a href="/assets/guide/library-links.webp" target="_blank" rel="noopener"><img src="/assets/guide/library-links.webp" width="1600" height="1360" alt="The Library filtered to Links, with a Link health filter row and six links showing site icons, hosts, health chips such as Healthy, Redirected and Broken, and their collections" loading="lazy" decoding="async"></a><figcaption>The Library filtered to <strong>Links</strong>, with the <strong>Link health</strong> filter.</figcaption></figure>
+            <p><strong>No duplicates.</strong> Each address is saved once per workspace. Small differences don't count, such as capital letters in the domain, a trailing slash or tracking tags like <code>utm_source</code>. If you paste a link that's already saved, the sheet says so and offers <strong>Open it</strong> or <strong>Add it to</strong> the collection you're in.</p>
+            <figure class="shot"><a href="/assets/guide/save-link-duplicate.webp" target="_blank" rel="noopener"><img src="/assets/guide/save-link-duplicate.webp" width="1600" height="1111" alt="The Save a link sheet inside the Brand collection warning that the address is already saved as Globex pricing and plans, with Open it and Add it to Brand buttons" loading="lazy" decoding="async"></a><figcaption>Pasting a link that's already saved offers to add the existing one to this collection.</figcaption></figure>
+            <p>On a link's page you can also keep <strong>Notes</strong>, attach files (a screenshot, an export) and relate other artifacts, so the context travels with the link. To change the address, choose <strong>Edit link</strong> from the menu; earlier addresses stay in <strong>Address history</strong>.</p>
             <h3>Collections</h3>
-            <p>A <strong>collection</strong> groups related artifacts, like "Q4 launch" or "Board prep". An artifact sits in one collection at a time. Pick one when you upload, choose <strong>Change</strong> on the artifact page, or move many at once from the Library.</p>
+            <p>A <strong>collection</strong> groups related artifacts, like "Q4 launch" or "Board prep". An artifact can be in <strong>several collections</strong> at once, or in none. Pick collections when you upload or save, or choose <strong>Add to another</strong> on the artifact page; the × on a collection chip takes it out of that one only and leaves the rest. Removing it from its last collection keeps the artifact in your library.</p>
+            <p>To add many at once from the Library:</p>
             <ol class="steps-list">
               <li>In the <strong>Library</strong>, choose <strong>Select</strong>.</li>
-              <li>Tick the artifacts you want, then choose <strong>Set collection</strong> in the bar at the bottom.</li>
-              <li>Pick a collection (or <strong>New collection</strong>, or <strong>No collection</strong>) and choose <strong>Apply</strong>.</li>
+              <li>Tick the artifacts you want, then choose <strong>Add to collection</strong> in the bar at the bottom.</li>
+              <li>Pick a collection (or <strong>New collection</strong>) and choose <strong>Apply</strong>. They join it and stay in their other collections. <strong>No collection</strong> takes them out of every collection.</li>
             </ol>
-            <figure class="shot shot-video is-paused"><video data-clip poster="/assets/guide/bulk-move-poster.webp" width="1280" height="800" muted loop playsinline preload="none" tabindex="0" aria-label="Animation: selecting two artifacts and moving them to the Research collection. Click to play or pause."><source src="/assets/guide/bulk-move.webm" type="video/webm"><source src="/assets/guide/bulk-move.mp4" type="video/mp4"></video><figcaption><span class="clip-badge">Animation</span>Select several artifacts and move them into a collection in one step.</figcaption></figure>
+            <figure class="shot shot-video is-paused"><video data-clip poster="/assets/guide/bulk-move-poster.webp" width="1280" height="800" muted loop playsinline preload="none" tabindex="0" aria-label="Animation: selecting two artifacts and adding them to the Research collection. Click to play or pause."><source src="/assets/guide/bulk-move.webm" type="video/webm"><source src="/assets/guide/bulk-move.mp4" type="video/mp4"></video><figcaption><span class="clip-badge">Animation</span>Select several artifacts and add them to a collection in one step. (The button is now called <strong>Add to collection</strong>.)</figcaption></figure>
             <p>Owners and Admins also see <strong>Delete</strong> in that bar. Deleting always asks you to confirm and is permanent: the files, their text and their shares are removed.</p>
-            <figure class="shot"><a href="/assets/guide/library-select.webp" target="_blank" rel="noopener"><img src="/assets/guide/library-select.webp" width="1600" height="1000" alt="The Library in select mode with two artifacts ticked and a bar offering Set collection and Delete" loading="lazy" decoding="async"></a><figcaption>Select mode: the bar at the bottom shows how many are selected.</figcaption></figure>
+            <figure class="shot"><a href="/assets/guide/library-select.webp" target="_blank" rel="noopener"><img src="/assets/guide/library-select.webp" width="1600" height="1000" alt="The Library in select mode with two artifacts ticked and a bar offering a collection action and Delete" loading="lazy" decoding="async"></a><figcaption>Select mode: the bar at the bottom shows how many are selected.</figcaption></figure>
             <h3>Finding things</h3>
-            <p><strong>Search</strong> looks at titles, tags and the text inside your files. Results show the type, workspace and tags so you can tell similar files apart.</p>
+            <p><strong>Search</strong> looks at titles, tags and the text inside your files, plus a link's address, page title, description and notes. Results show the type, workspace and tags so you can tell similar files apart.</p>
             <figure class="shot shot-video is-paused"><video data-clip poster="/assets/guide/search-poster.webp" width="1280" height="800" muted loop playsinline preload="none" tabindex="0" aria-label="Animation: searching for pricing and opening the result. Click to play or pause."><source src="/assets/guide/search.webm" type="video/webm"><source src="/assets/guide/search.mp4" type="video/mp4"></video><figcaption><span class="clip-badge">Animation</span>Type a word you remember from inside the file and open the result.</figcaption></figure>
             <div class="callout tip"><span class="callout-icon" aria-hidden="true">💡</span><div><p>Only <strong>confirmed</strong> tags are searchable. A suggestion becomes part of your vocabulary once you accept it.</p></div></div>
           </section>
@@ -227,7 +253,7 @@
               <thead><tr><th>Job</th><th>Tools</th><th>Example request</th></tr></thead>
               <tbody>
                 <tr><td><strong>Find</strong></td><td><code>search</code>, <code>get</code></td><td>"Find the Q3 finance deck."</td></tr>
-                <tr><td><strong>Save</strong></td><td><code>save</code>, <code>create_version</code>, <code>upload_part</code></td><td>"Save this page to my Marketing workspace."</td></tr>
+                <tr><td><strong>Save</strong></td><td><code>save</code>, <code>save_link</code>, <code>create_version</code>, <code>upload_part</code></td><td>"Save this page to my Marketing workspace." / "Save this link to the Competitors collection."</td></tr>
                 <tr><td><strong>Share</strong></td><td><code>share</code>, <code>revoke_share</code></td><td>"Share it with Board prep for 7 days."</td></tr>
                 <tr><td><strong>Hand off</strong></td><td><code>handoff</code>, <code>get_handoff</code>, <code>list_handoffs</code></td><td>"Hand the research and the spec to Cursor."</td></tr>
                 <tr><td><strong>Look up</strong></td><td><code>list_workspaces</code>, <code>list_projects</code>, <code>list_teams</code>, <code>list_tags</code>, <code>update_tags</code></td><td>"Which workspaces do I have?"</td></tr>
@@ -375,6 +401,7 @@
             <h2>13. Limits and file types</h2>
             <ul>
               <li><strong>Types:</strong> PDF, DOCX, PPTX, HTML, PNG, JPG, JPEG, BMP, GIF and WEBP, plus notes, data and code as plain text: Markdown, TXT, CSV, JSON, YAML and common source files (JS, TS, Python, Go, Rust, Java, SQL and more).</li>
+              <li><strong>Links:</strong> web (http/https), Notion, Confluence, file shares and app links, up to 2,048 characters. <code>javascript:</code> and <code>data:</code> links are refused. Only web links are fetched and health-checked, and never addresses on private or internal networks.</li>
               <li><strong>Text and code files:</strong> up to 10 MB, shown as plain text and returned to AI tools exactly as written.</li>
               <li><strong>Size:</strong> up to 25 MB per file.</li>
               <li><strong>HTML preview:</strong> new HTML uploads start in Interactive Preview, which runs scripts in an isolated sandbox with network access blocked. Untick it when you upload, or switch per artifact, for Safe Preview, which renders HTML and CSS but runs no JavaScript.</li>
