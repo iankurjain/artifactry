@@ -425,6 +425,10 @@ export const api = {
   updateWorkspace: (id, patch) =>
     request(`/api/v1/workspaces/${encodeURIComponent(id)}`, { method: 'PATCH', body: patch }),
 
+  /** Deletes the workspace and everything in it. `confirmName` must be its name. */
+  deleteWorkspace: (id, confirmName) =>
+    request(`/api/v1/workspaces/${encodeURIComponent(id)}`, { method: 'DELETE', body: { confirmName } }),
+
   workspaceMembers: (id) => request(`/api/v1/workspaces/${encodeURIComponent(id)}/members`),
 
   addWorkspaceMember: (id, email, role) =>

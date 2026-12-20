@@ -3,7 +3,7 @@
  *
  * One screen per workspace, in sections:
  *   Identity · Custom URL · Regional · Team directory · Roles & permissions ·
- *   Invitation controls
+ *   Invitation controls · Delete workspace (owner only)
  *
  * Everything shown comes from the server, which decides who may change what.
  * People who cannot manage the workspace see identity and regional settings
@@ -36,7 +36,8 @@ const SECTIONS = [
   ['regional', 'Regional'],
   ['directory', 'Team'],
   ['roles', 'Roles'],
-  ['invitations', 'Invitations']
+  ['invitations', 'Invitations'],
+  ['delete', 'Delete']
 ]
 
 const sectionTitle = (id, title, sub) => `
@@ -120,6 +121,7 @@ export function renderWorkspaceManage(ctx) {
   const canSettings = workspace.canManageSettings
   const canMembers = workspace.canManageMembers && !personal
   const canInvite = workspace.canManageMembers && (!personal || workspace.isOwner)
+  const canDelete = !!workspace.canDelete
 
   const picker =
     allWorkspaces.length > 1
@@ -135,7 +137,7 @@ export function renderWorkspaceManage(ctx) {
 
   const jump = `
     <nav aria-label="Sections" style="display:flex;gap:7px;overflow-x:auto;padding:6px 0 2px;margin:0 -2px;scrollbar-width:none">
-      ${SECTIONS.filter(([id]) => canMembers || ['identity', 'custom-url', 'regional'].includes(id) || (id === 'invitations' && canInvite))
+      ${SECTIONS.filter(([id]) => (id === 'delete' ? canDelete : canMembers || ['identity', 'custom-url', 'regional'].includes(id) || (id === 'invitations' && canInvite)))
         .map(([id, text]) => `<a class="chip" href="#wm-${id}" data-jump="${id}" style="white-space:nowrap;text-decoration:none">${esc(text)}</a>`)
         .join('')}
     </nav>`
@@ -150,6 +152,7 @@ export function renderWorkspaceManage(ctx) {
     ${canMembers ? directorySection(wm.directory, tiers, workspace) : ''}
     ${canMembers ? rolesSection(tiers, options) : ''}
     ${canInvite ? invitationsSection(settings, tiers, wm.lastInvite, personal) : ''}
+    ${canDelete ? deleteSection(workspace, allWorkspaces.length) : ''}
     ${!canSettings ? `<p style="font-size:12px;color:var(--text-3);margin:18px 0 0">${icon('lock', 12)} Only workspace admins may change these settings.</p>` : ''}`
 
   return {
@@ -171,6 +174,7 @@ export function renderWorkspaceManage(ctx) {
         mountRoles(root, ctx, workspace, tiers, options)
       }
       if (canInvite) mountInvitations(root, ctx, workspace, tiers)
+      if (canDelete) mountDelete(root, ctx, workspace)
     }
   }
 }
@@ -960,3 +964,103 @@ export function renderJoin(ctx) {
     <button class="btn btn-primary btn-block" id="join-accept" style="margin-top:16px">Accept invitation</button>`)
 }
 
+
+// ---------------------------------------------------------------
+// Delete workspace
+// ---------------------------------------------------------------
+
+function deleteSection(workspace, workspaceCount) {
+  const only = workspaceCount <= 1
+  return `
+    ${sectionTitle('delete', 'Delete workspace', 'Permanently delete this workspace and everything in it. This cannot be undone.')}
+    <div class="card" style="padding:14px;border:1px solid #fecdca">
+      ${muted(
+        only
+          ? 'This is your only workspace, so it cannot be deleted. Create another workspace first.'
+          : `Deleting <strong>${esc(workspace.name)}</strong> removes its artifacts, files, versions and collections, stops every share link to them, and removes everyone's access.`
+      )}
+      <button class="btn btn-secondary" id="wm-delete-open" style="margin-top:12px;color:var(--danger)" ${only ? 'disabled' : ''}>${icon('trash', 15)} Delete workspace</button>
+    </div>`
+}
+
+/**
+ * The "are you sure" step: it shows what will go, and the Delete button only
+ * works once the workspace's name is typed exactly. The server checks the
+ * name again.
+ */
+function confirmDeleteWorkspace(ctx, workspace) {
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
+  const handle = sheet({
+    title: `Delete ${workspace.name}?`,
+    content: `
+      <div style="padding:0 16px 6px">
+        <div role="alert" style="display:flex;gap:10px;align-items:flex-start;padding:12px;border-radius:12px;background:var(--danger-weak);color:var(--text)">
+          <span style="color:var(--danger);flex:none;margin-top:1px">${icon('alert', 18)}</span>
+          <div style="font-size:13px;line-height:1.55">
+            <strong>This permanently deletes the workspace and everything in it.</strong> It cannot be undone.
+            <ul id="wm-delete-what" style="margin:6px 0 0;padding-left:18px;list-style:disc">
+              <li>All artifacts, their files and every version</li>
+              <li>All collections</li>
+              <li>Every share link (people who have them can no longer open them)</li>
+              ${workspace.type === 'PERSONAL' ? '' : '<li>Everyone\'s access, pending invitations and its custom URL</li>'}
+            </ul>
+          </div>
+        </div>
+        <label for="wm-delete-name" style="font-size:13px;font-weight:600;display:block;margin:14px 0 6px">
+          To confirm, type <strong style="user-select:all">${esc(workspace.name)}</strong> below
+        </label>
+        <input id="wm-delete-name" class="input" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${esc(workspace.name)}">
+        <div style="display:flex;flex-direction:column;gap:8px;margin-top:14px">
+          <button class="btn btn-block btn-danger" id="wm-delete-confirm" type="button" disabled>Delete this workspace</button>
+          <button class="btn btn-block btn-secondary" id="wm-delete-cancel" type="button">Cancel</button>
+        </div>
+      </div>`
+  })
+
+  const panel = handle.panel
+  const input = panel.querySelector('#wm-delete-name')
+  const confirm = panel.querySelector('#wm-delete-confirm')
+  const matches = () => input.value.trim() === workspace.name.trim()
+  setTimeout(() => input.focus(), 80)
+
+  // Say how much is in it, once the counts arrive.
+  ctx.api
+    .workspace(workspace.id)
+    .then((info) => {
+      const counts = info?.counts
+      const list = panel.querySelector('#wm-delete-what')
+      if (!counts || !list) return
+      list.children[0].textContent = `${plural(counts.artifacts, 'artifact', 'artifacts')}, with their files and every version`
+      list.children[1].textContent = plural(counts.collections, 'collection', 'collections')
+    })
+    .catch(() => {})
+
+  input.addEventListener('input', () => {
+    confirm.disabled = !matches()
+  })
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && matches()) confirm.click()
+  })
+  panel.querySelector('#wm-delete-cancel').addEventListener('click', () => closeSheet())
+  confirm.addEventListener('click', async () => {
+    if (!matches() || confirm.disabled) return
+    confirm.disabled = true
+    input.disabled = true
+    confirm.textContent = 'Deleting…'
+    try {
+      const result = await ctx.api.deleteWorkspace(workspace.id, input.value.trim())
+      closeSheet()
+      toast(`${workspace.name} was deleted`)
+      await ctx.afterWorkspaceDeleted(workspace.id, result?.nextWorkspaceId)
+    } catch (error) {
+      confirm.textContent = 'Delete this workspace'
+      input.disabled = false
+      confirm.disabled = !matches()
+      if (error?.status !== 401) toast(error?.message || 'Could not delete the workspace', 'error')
+    }
+  })
+}
+
+function mountDelete(root, ctx, workspace) {
+  root.querySelector('#wm-delete-open')?.addEventListener('click', () => confirmDeleteWorkspace(ctx, workspace))
+}

@@ -5,6 +5,7 @@
  *   POST   /api/v1/workspaces
  *   GET    /api/v1/workspaces/:id
  *   PATCH  /api/v1/workspaces/:id
+ *   DELETE /api/v1/workspaces/:id              (owner only; body { confirmName })
  *   GET    /api/v1/workspaces/:id/members
  *   POST   /api/v1/workspaces/:id/members
  *   DELETE /api/v1/workspaces/:id/members/:userId
@@ -21,13 +22,16 @@ import { guarded, requirePrincipal } from '../middleware'
 import {
   assertWorkspaceAccess,
   can,
+  canDeleteWorkspace,
   effectiveWorkspaceRole,
   loadWorkspace,
   readableWorkspaces
 } from '../lib/principal'
 import { all, first, nowIso, run, count } from '../lib/db'
+import { deleteArtifactPermanently } from '../lib/artifacts'
+import { deleteCustomHostname, shareDomainsAvailable } from '../lib/sharedomains'
 import { prefixed, slugify, ulid } from '../lib/ids'
-import { badRequest, conflict, forbidden, notFound, ok, readJson } from '../lib/http'
+import { HttpError, badRequest, conflict, forbidden, notFound, ok, readJson } from '../lib/http'
 import { recordAudit } from '../lib/audit'
 import { isValidEmail, normalizeEmail } from '../lib/validate'
 import { workspaceTotals } from '../lib/analytics'
@@ -436,6 +440,152 @@ workspaces.patch(
     ])
 
     return ok(c, { updated: true, workspaceId })
+  })
+)
+
+/**
+ * Delete a workspace, for good.
+ *
+ * The caller types the workspace's name to confirm, and the server checks it
+ * too, so a stray request (or a stale screen showing another workspace) cannot
+ * delete anything. Everything in it goes: artifacts and their files, versions
+ * and search entries, collections, share links (which stop opening at once),
+ * invitations and its custom share domain. Memberships stay as rows for the
+ * audit trail, but nobody can open an archived workspace.
+ *
+ * The workspace and its artifacts disappear in this request; the stored files
+ * and semantic vectors are purged right after the response, artifact by
+ * artifact, as a single delete does.
+ *
+ * Someone's only workspace cannot be deleted: uploads and saves from AI tools
+ * need somewhere to land.
+ */
+workspaces.delete(
+  '/workspaces/:id',
+  guarded(async (c) => {
+    const principal = requirePrincipal(c)
+    if (principal.kind === 'AI_GRANT') throw forbidden('Workspaces can only be deleted in the app')
+    const workspaceId = c.req.param('id')
+    const workspace = await assertWorkspaceAccess(c.env.DB, principal, workspaceId, 'artifact.read')
+    if (!canDeleteWorkspace(principal, workspace)) {
+      throw forbidden('Only the workspace owner can delete this workspace')
+    }
+
+    const body = await readJson<{ confirmName?: string }>(c)
+    if ((body.confirmName ?? '').trim() !== workspace.name.trim()) {
+      throw new HttpError(400, 'CONFIRM_NAME_MISMATCH', `Type the workspace name, ${workspace.name}, to confirm`)
+    }
+
+    const remaining = (await readableWorkspaces(c.env.DB, principal)).filter((w) => w.id !== workspaceId)
+    if (!remaining.length) {
+      throw new HttpError(
+        400,
+        'LAST_WORKSPACE',
+        'This is your only workspace, so it cannot be deleted. Create another workspace first.'
+      )
+    }
+
+    const db = c.env.DB
+    const timestamp = nowIso()
+    const artifacts = await all<{ id: string }>(
+      db,
+      `SELECT id FROM artifacts WHERE workspace_id = ? AND deleted_at IS NULL`,
+      [workspaceId]
+    )
+    const collectionCount = await count(
+      db,
+      `SELECT COUNT(*) AS n FROM collections WHERE workspace_id = ? AND archived_at IS NULL`,
+      [workspaceId]
+    )
+
+    // 1. The workspace closes: every access check reads archived_at.
+    await run(db, `UPDATE workspaces SET archived_at = ? WHERE id = ?`, [timestamp, workspaceId])
+
+    // 2. Share links stop opening, whatever they point at in this workspace.
+    await run(
+      db,
+      `UPDATE shares SET status = 'REVOKED', revoked_at = ?, updated_at = ?
+        WHERE status = 'ACTIVE'
+          AND (workspace_id = ?
+               OR (target_type = 'ARTIFACT' AND target_id IN (SELECT id FROM artifacts WHERE workspace_id = ?))
+               OR (target_type = 'COLLECTION' AND target_id IN (SELECT id FROM collections WHERE workspace_id = ?)))`,
+      [timestamp, timestamp, workspaceId, workspaceId, workspaceId]
+    )
+
+    // 3. Its artifacts leave the library and search now; files follow below.
+    await run(
+      db,
+      `DELETE FROM artifact_search WHERE rowid IN
+         (SELECT seq FROM artifacts WHERE workspace_id = ? AND deleted_at IS NULL)`,
+      [workspaceId]
+    )
+    await run(
+      db,
+      `UPDATE artifacts SET deleted_at = ?, status = 'DELETED', updated_at = ?
+        WHERE workspace_id = ? AND deleted_at IS NULL`,
+      [timestamp, timestamp, workspaceId]
+    )
+    await run(db, `UPDATE collections SET archived_at = ?, updated_at = ? WHERE workspace_id = ? AND archived_at IS NULL`, [
+      timestamp,
+      timestamp,
+      workspaceId
+    ])
+
+    // 4. Pending invitations can no longer be accepted.
+    await run(
+      db,
+      `UPDATE workspace_invitations SET status = 'REVOKED' WHERE workspace_id = ? AND status = 'ACTIVE'`,
+      [workspaceId]
+    ).catch(() => {})
+
+    // 5. A custom share domain is released so another workspace can claim it.
+    const domain = await first<{ id: string; cf_custom_hostname_id: string | null }>(
+      db,
+      `SELECT id, cf_custom_hostname_id FROM workspace_share_domains WHERE workspace_id = ?`,
+      [workspaceId]
+    ).catch(() => null)
+    if (domain) await run(db, `DELETE FROM workspace_share_domains WHERE id = ?`, [domain.id])
+
+    await recordAudit(db, {
+      organizationId: workspace.organization_id,
+      workspaceId,
+      actorUserId: principal.userId,
+      actorType: 'USER',
+      action: 'WORKSPACE_DELETE',
+      targetType: 'workspace',
+      targetId: workspaceId,
+      metadata: { name: workspace.name, artifacts: artifacts.length, collections: collectionCount }
+    })
+
+    // Files, versions' text, vectors, link images, the logo and the Cloudflare
+    // hostname. Each step is best effort: the workspace is already gone.
+    const env = c.env
+    const purge = (async () => {
+      for (const artifact of artifacts) {
+        await deleteArtifactPermanently(env, artifact.id).catch((err) =>
+          console.error('[workspaces] artifact purge failed during workspace delete', artifact.id, err)
+        )
+      }
+      if (workspace.logo_r2_key) await env.R2.delete(workspace.logo_r2_key).catch(() => {})
+      if (domain?.cf_custom_hostname_id && shareDomainsAvailable(env)) {
+        await deleteCustomHostname(env, domain.cf_custom_hostname_id).catch((err) =>
+          console.error('[workspaces] could not release the custom hostname', err)
+        )
+      }
+    })()
+    try {
+      c.executionCtx.waitUntil(purge)
+    } catch {
+      await purge
+    }
+
+    return ok(c, {
+      deleted: true,
+      workspaceId,
+      artifactsDeleted: artifacts.length,
+      collectionsDeleted: collectionCount,
+      nextWorkspaceId: remaining.find((w) => w.workspace_type === 'PERSONAL')?.id ?? remaining[0].id
+    })
   })
 )
 

@@ -32,6 +32,7 @@ export type AuditAction =
   | 'TAG_UPDATE'
   | 'TAG_DELETE'
   | 'WORKSPACE_CREATE'
+  | 'WORKSPACE_DELETE'
   | 'ORGANIZATION_CREATE'
   | 'TEAM_CREATE'
   | 'TEAM_UPDATE'
