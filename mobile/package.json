@@ -1,0 +1,30 @@
+{
+  "name": "artifactry-mobile",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Artifactry iOS and Android apps (Capacitor shell around app.artifactry.app)",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "sync": "cap sync",
+    "ios": "cap open ios",
+    "android": "cap open android",
+    "run:ios": "cap run ios",
+    "run:android": "cap run android",
+    "assets": "capacitor-assets generate --ios --android --iconBackgroundColor '#12151c' --iconBackgroundColorDark '#12151c' --splashBackgroundColor '#f5f6f2' --splashBackgroundColorDark '#12151c'"
+  },
+  "dependencies": {
+    "@capacitor/android": "^9.2.0",
+    "@capacitor/app": "^9.0.2",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/ios": "^9.2.0",
+    "@capacitor/splash-screen": "^9.0.2",
+    "@capgo/capacitor-share-target": "^9.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^4.0.0",
+    "@capacitor/cli": "^9.2.0"
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "appId": "app.artifactry.mobile",
+  "appName": "Artifactry",
+  "webDir": "www",
+  "appendUserAgent": "ArtifactryApp/0.1",
+  "backgroundColor": "#f5f6f2",
+  "server": {
+    "url": "https://app.artifactry.app",
+    "allowNavigation": ["app.artifactry.app", "preview.artifactry.app"],
+    "errorPath": "offline.html"
+  },
+  "ios": {
+    "contentInset": "never",
+    "scheme": "Artifactry"
+  },
+  "android": {
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 3000,
+      "launchAutoHide": true,
+      "backgroundColor": "#f5f6f2",
+      "showSpinner": false
+    },
+    "SystemBars": {
+      "insetsHandling": "css",
+      "initialViewportFitValueHint": "cover",
+      "style": "LIGHT"
+    },
+    "CapacitorShareTarget": {
+      "appGroupId": "group.app.artifactry.mobile"
+    }
+  }
+}

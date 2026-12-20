@@ -102,7 +102,16 @@
     // Where customers point the CNAME for a custom share domain. The feature
     // stays off until SHARE_EDGE_SECRET, CF_API_TOKEN and CF_ZONE_ID are set as
     // secrets too; see wrangler.share-edge.jsonc.
-    "SHARE_DOMAIN_CNAME_TARGET": "shares.artifactry.app"
+    "SHARE_DOMAIN_CNAME_TARGET": "shares.artifactry.app",
+
+    // Mobile apps (mobile/): which installed apps may open app.artifactry.app
+    // links. Public values, not secrets. Empty keeps
+    // /.well-known/apple-app-site-association and assetlinks.json at 404.
+    // IOS_APP_IDS: "<Apple Team ID>.app.artifactry.mobile"
+    // ANDROID_CERT_SHA256: Play Console > App signing > SHA-256 fingerprint(s)
+    "IOS_APP_IDS": "",
+    "ANDROID_APP_PACKAGE": "app.artifactry.mobile",
+    "ANDROID_CERT_SHA256": ""
   }
 
   // NOTE (BYOK path only): kv_namespaces and triggers are permitted here,
