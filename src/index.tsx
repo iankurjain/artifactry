@@ -33,6 +33,7 @@ import handoffRoutes from './routes/handoffs'
 import integrationRoutes from './routes/integrations'
 import previewRoutes from './routes/preview'
 import oauthRoutes from './routes/oauth'
+import mobileAppRoutes from './routes/mobileapp'
 import { wwwAuthenticate } from './lib/oauth'
 
 import { renderShell } from './renderer'
@@ -112,6 +113,9 @@ app.route('/', previewRoutes)
 // ---------------------------------------------------------------
 
 app.route('/', oauthRoutes)
+
+// iOS Universal Links / Android App Links for the mobile apps (mobile/)
+app.route('/', mobileAppRoutes)
 
 // ---------------------------------------------------------------
 // API surface

@@ -81,8 +81,10 @@ const DESIGN_TOKENS = `
     --shadow-1: 0 1px 2px rgba(18, 21, 28, 0.05);
     --shadow-2: 0 4px 14px rgba(18, 21, 28, 0.08);
     --nav-h: 62px;
-    --safe-top: env(safe-area-inset-top, 0px);
-    --safe-bottom: env(safe-area-inset-bottom, 0px);
+    /* --safe-area-inset-* is injected by the Android app (Capacitor SystemBars,
+       insetsHandling: css) where the WebView's env() values are not reliable. */
+    --safe-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+    --safe-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
 
     /* Responsive layout system.
        Mobile-first: no sidebar, full-bleed content, bottom navigation.

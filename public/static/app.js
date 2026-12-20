@@ -54,6 +54,7 @@ import {
 } from './detail.js'
 import { renderGuide } from './guide.js'
 import { renderConnect, renderHandoffs, renderHandoff, openHandoffSheet } from './handoffs.js'
+import { initNativeApp, nativeAppReady } from './native.js'
 
 // ---------------------------------------------------------------
 // Boot payload
@@ -383,6 +384,9 @@ async function runLibraryQuery() {
 
 ctx.runLibraryQuery = runLibraryQuery
 
+// Run once the person has a session (the mobile app's pending share waits here).
+const signedInCallbacks = []
+
 async function loadShellData() {
   const me = await api.me()
   if (!me?.authenticated) {
@@ -397,6 +401,7 @@ async function loadShellData() {
     integrations: me.integrations || [],
     session: { authenticated: true, devMode: !!me.devMode }
   })
+  signedInCallbacks.splice(0).forEach((fn) => setTimeout(fn, 0))
 
   // /login and /signup are entry points from the marketing site; once signed
   // in there is nothing to show at those addresses, so land on Home.
@@ -1315,8 +1320,9 @@ ctx.openAddSheet = () => {
   })
 }
 
-ctx.openUploadSheet = () => {
-  let file = null
+ctx.openUploadSheet = ({ file: preset = null } = {}) => {
+  // preset: a File handed over by the mobile app's share sheet.
+  let file = preset
 
   sheet({
     title: 'Upload a file',
@@ -1404,6 +1410,10 @@ ctx.openUploadSheet = () => {
       mountInteractiveToggle(handle.body, 'upload')
       const input = handle.body.querySelector('#upload-file')
       const label = handle.body.querySelector('#upload-filename')
+      if (file && label) {
+        label.textContent = `${file.name} · ${formatBytes(file.size)}`
+        showInteractiveToggle(handle.body, 'upload', isHtmlName(file.name))
+      }
 
       input?.addEventListener('change', () => {
         file = input.files?.[0] || null
@@ -1551,7 +1561,8 @@ ctx.openBulkUploadSheet = (collection) => {
   })
 }
 
-ctx.openContentSheet = () => {
+// prefill (mobile app share sheet): { text, title, filename }
+ctx.openContentSheet = (prefill = {}) => {
   sheet({
     title: 'Save HTML or text',
     content: `
@@ -1617,6 +1628,13 @@ ctx.openContentSheet = () => {
       mountCollectionPicker(handle.body, 'content', '#content-workspace')
       mountInteractiveToggle(handle.body, 'content')
       const filename = handle.body.querySelector('#content-filename')
+      // Values set as properties, never markup: shared text comes from another app.
+      if (prefill.title) handle.body.querySelector('#content-title').value = prefill.title
+      if (prefill.text) handle.body.querySelector('#content-body').value = prefill.text
+      if (prefill.filename && filename) {
+        filename.value = prefill.filename
+        showInteractiveToggle(handle.body, 'content', isHtmlName(prefill.filename))
+      }
       filename?.addEventListener('input', () => showInteractiveToggle(handle.body, 'content', isHtmlName(filename.value)))
     }
   })
@@ -1909,7 +1927,8 @@ function duplicateNotice(duplicate, collection) {
  * Quick capture: paste a link, see what the page says, adjust, save. The
  * page is read as soon as the address looks complete; nothing waits on it.
  */
-ctx.openSaveLinkSheet = ({ collection = null } = {}) => {
+// url / title prefill comes from the mobile app's share sheet.
+ctx.openSaveLinkSheet = ({ collection = null, url: sharedUrl = '', title: sharedTitle = '' } = {}) => {
   let preview = null
   let previewFor = ''
   let duplicate = null
@@ -2024,7 +2043,16 @@ ctx.openSaveLinkSheet = ({ collection = null } = {}) => {
         previewFor = ''
         void run()
       })
-      setTimeout(() => urlInput.focus(), 60)
+      if (sharedTitle) {
+        titleInput.value = sharedTitle
+        edited.title = true
+      }
+      if (sharedUrl) {
+        urlInput.value = sharedUrl
+        void run()
+      } else {
+        setTimeout(() => urlInput.focus(), 60)
+      }
     }
   })
 
@@ -3908,6 +3936,22 @@ async function start() {
 
   attachGlobalHandlers()
 
+  // Inside the iOS / Android app only (mobile/); a no-op in a browser.
+  initNativeApp({
+    navigate: (path) => {
+      closeSheet()
+      navigate(path)
+    },
+    isSignedIn: () => Boolean(state.session?.authenticated),
+    onSignedIn: (fn) => signedInCallbacks.push(fn),
+    closeSheet,
+    hasOpenSheet: () => Boolean(document.querySelector('#sheet-host .sheet')),
+    openUploadSheet: (options) => ctx.openUploadSheet(options),
+    openSaveLinkSheet: (options) => ctx.openSaveLinkSheet(options),
+    openContentSheet: (options) => ctx.openContentSheet(options),
+    toast
+  })
+
   // Optimistic first paint: show the shell immediately, then hydrate. For an
   // unauthenticated visitor the login screen is the only thing rendered.
   if (!boot.authenticated && currentRoute.name !== 'share') {
@@ -3918,11 +3962,13 @@ async function start() {
     if (!okToRender) {
       setState({ session: { authenticated: false, devMode: state.session.devMode } })
       render()
+      nativeAppReady()
       return
     }
   }
 
   await refresh({ reload: true })
+  nativeAppReady()
 }
 
 if (document.readyState === 'loading') {

@@ -53,6 +53,13 @@ export interface Env {
   // allowed to frame an artifact. Unset means the check is skipped.
   APP_ORIGIN?: string
 
+  // Mobile app link association (routes/mobileapp.ts). Public values, off when
+  // unset: IOS_APP_IDS is "<TEAM_ID>.<bundle id>" (comma-separated),
+  // ANDROID_CERT_SHA256 the signing-certificate fingerprints (comma-separated).
+  IOS_APP_IDS?: string
+  ANDROID_APP_PACKAGE?: string
+  ANDROID_CERT_SHA256?: string
+
   // Custom share domains (lib/sharedomains.ts). All four are required before
   // an organization can put its share links on its own hostname.
   //

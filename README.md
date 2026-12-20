@@ -598,6 +598,14 @@ domains (an admin presses **Check now**).
 
 ---
 
+## Mobile apps
+
+`mobile/` holds the iOS and Android apps: a Capacitor 9 shell that loads
+https://app.artifactry.app and adds share-to-Artifactry, app links, icons and an
+offline screen. The web side is `public/static/native.js` (inert in browsers)
+and `src/routes/mobileapp.ts`. Setup, simulator runs and the store checklist
+are in [mobile/README.md](mobile/README.md).
+
 ## Brand
 
 Identity is the official Artifactry **"Spark Fold"** kit (v1.0): an Ink document tile with a URL
