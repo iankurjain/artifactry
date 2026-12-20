@@ -384,6 +384,19 @@ export async function loadWorkspace(
   ])
 }
 
+/**
+ * Who may delete a workspace: its owner, or the owner of the organization a
+ * shared workspace belongs to. Admins can manage a workspace but not end it.
+ */
+export function canDeleteWorkspace(
+  principal: { userId: string | null; orgRoles: Record<string, OrgRole> },
+  workspace: { owner_user_id: string; organization_id: string | null }
+): boolean {
+  if (!principal.userId) return false
+  if (workspace.owner_user_id === principal.userId) return true
+  return !!workspace.organization_id && principal.orgRoles[workspace.organization_id] === 'ORG_OWNER'
+}
+
 /** Assert read/write access to a workspace, else 403 (never 404-leak here). */
 export async function assertWorkspaceAccess(
   db: D1Database,

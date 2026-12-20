@@ -696,6 +696,21 @@ ctx.reloadShell = async () => {
 }
 
 ctx.selectWorkspace = (workspaceId) => setState({ currentWorkspaceId: workspaceId })
+
+/**
+ * After a workspace is deleted: forget it, move to another workspace if it was
+ * the active one, and land on Home.
+ */
+ctx.afterWorkspaceDeleted = async (deletedId, nextId) => {
+  ctx.wm = {}
+  if (state.currentWorkspaceId === deletedId) state.currentWorkspaceId = null
+  await loadShellData().catch(() => {})
+  if (!state.currentWorkspaceId || state.currentWorkspaceId === deletedId) {
+    const next = (state.workspaces || []).find((w) => w.id === nextId) || (state.workspaces || [])[0]
+    setState({ currentWorkspaceId: next?.id || null })
+  }
+  navigate('/')
+}
 ctx.pickPicture = pickPicture
 
 ctx.onAuthenticated = async () => {

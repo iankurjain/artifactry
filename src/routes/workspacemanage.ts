@@ -44,7 +44,7 @@ import { Hono } from 'hono'
 import type { Context } from 'hono'
 import type { AppEnv } from '../middleware'
 import { guarded, rateLimit, requirePrincipal } from '../middleware'
-import { assertWorkspaceAccess, can, effectiveWorkspaceRole, loadWorkspace } from '../lib/principal'
+import { assertWorkspaceAccess, can, canDeleteWorkspace, effectiveWorkspaceRole, loadWorkspace } from '../lib/principal'
 import { all, batch, first, nowIso, ps, run } from '../lib/db'
 import { badRequest, conflict, forbidden, HttpError, notFound, ok, readJson } from '../lib/http'
 import { prefixed, randomToken, slugify, ulid } from '../lib/ids'
@@ -304,7 +304,8 @@ manage.get(
         role: effectiveWorkspaceRole(principal, workspace),
         isOwner: workspace.owner_user_id === principal.userId,
         canManageSettings: can(principal, 'workspace.manage', workspace),
-        canManageMembers: can(principal, 'member.manage', workspace)
+        canManageMembers: can(principal, 'member.manage', workspace),
+        canDelete: principal.kind !== 'AI_GRANT' && canDeleteWorkspace(principal, workspace)
       },
       settings,
       tiers: {
